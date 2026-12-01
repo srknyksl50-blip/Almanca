@@ -48,7 +48,9 @@ const stopSpeak=()=>{try{speechSynthesis.cancel()}catch(e){}if(AEL){AEL.pause();
 let LOG=ld("log",[]),LVL=ld("lvl",{}),SRS=ld("srs",{}),RECENT=ld("recent",[]);
 function reloadLang(){P=PACKS[SET.lang];LOG=ld("log",[]);LVL=ld("lvl",{});SRS=ld("srs",{});RECENT=ld("recent",[]);document.body.className="lang-"+SET.lang;document.documentElement.lang=SET.ui;document.documentElement.dir=(window.RTL||[]).includes(SET.ui)?"rtl":"ltr"}
 const lv=tp=>LVL[tp]||1;
-const EXTRA={read:"m_read",listen:"m_listen",dict:"m_dict",pron:"m_pron",sent:"m_sent",write:"m_write"};
+const EXTRA={story:"m_story",read:"m_read",listen:"m_listen",dict:"m_dict",pron:"m_pron",sent:"m_sent",write:"m_write"};
+const hasStories=()=>SET.lang==="de"&&Array.isArray(window.STORIES_DE);
+const storyIdx=dk=>{const n=Math.round((new Date(dk)-new Date("2026-12-01"))/864e5);const L=window.STORIES_DE.length;return((n%L)+L)%L};
 const topicName=k=>P.topics[k]?tx(P.topics[k]):EXTRA[k]?t(EXTRA[k]):k;
 let CUR_TASK=null;
 const GEN_SET=()=>Object.keys(gens());
@@ -77,13 +79,14 @@ function nextQ(only){for(let k=0;k<30;k++){const tp=pickTopic(only);let q=build(
   if(!RECENT.includes(q.q)){RECENT.push(q.q);if(RECENT.length>200)RECENT=RECENT.slice(-200);sv("recent",RECENT);return q}}return build(pickTopic(only))}
 
 /* ===== ikonlar ===== */
-const ICO={today:'<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/>',home:'<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',train:'<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',exam:'<path d="M9 3h6l1 2h3v16H5V5h3z"/><path d="M9 12l2 2 4-4"/>',analysis:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',more:'<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',vocab:'<path d="M4 4h12a4 4 0 0 1 4 4v12H8a4 4 0 0 1-4-4z"/><path d="M8 9h8M8 13h5"/>',sent:'<path d="M4 6h16M4 12h10M4 18h13"/>',read:'<path d="M2 5h7a3 3 0 0 1 3 3v12a2 2 0 0 0-2-2H2zM22 5h-7a3 3 0 0 0-3 3v12a2 2 0 0 1 2-2h8z"/>',listen:'<path d="M3 14v-2a9 9 0 0 1 18 0v2"/><path d="M3 14h4v6H3zM17 14h4v6h-4z"/>',dict:'<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',pron:'<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4"/>',write:'<path d="M4 4h16v12H5.2L4 17.2z"/><path d="M8 8h8M8 12h5"/>',speak:'<path d="M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-6.4A8 8 0 1 1 21 12z"/>',guide:'<circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16v.5"/>',plan:'<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/>',settings:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'};
+const ICO={story:'<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M8 7h8M8 11h6"/>',today:'<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/>',home:'<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',train:'<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',exam:'<path d="M9 3h6l1 2h3v16H5V5h3z"/><path d="M9 12l2 2 4-4"/>',analysis:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',more:'<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',vocab:'<path d="M4 4h12a4 4 0 0 1 4 4v12H8a4 4 0 0 1-4-4z"/><path d="M8 9h8M8 13h5"/>',sent:'<path d="M4 6h16M4 12h10M4 18h13"/>',read:'<path d="M2 5h7a3 3 0 0 1 3 3v12a2 2 0 0 0-2-2H2zM22 5h-7a3 3 0 0 0-3 3v12a2 2 0 0 1 2-2h8z"/>',listen:'<path d="M3 14v-2a9 9 0 0 1 18 0v2"/><path d="M3 14h4v6H3zM17 14h4v6h-4z"/>',dict:'<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',pron:'<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4"/>',write:'<path d="M4 4h16v12H5.2L4 17.2z"/><path d="M8 8h8M8 12h5"/>',speak:'<path d="M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-6.4A8 8 0 1 1 21 12z"/>',guide:'<circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16v.5"/>',plan:'<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/>',settings:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'};
 const ic=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICO[k]}</svg>`;
-const MODS=["plan","vocab","sent","read","listen","dict","pron","write","speak","guide","settings"];
+const MODS_ALL=["story","plan","vocab","sent","read","listen","dict","pron","write","speak","guide","settings"];
+const MODS_F=()=>MODS_ALL.filter(m=>m!=="story"||hasStories());
 
 /* ===== kabuk ===== */
 function shell(){
-  $("#side").innerHTML=`<div class="brand"><i>${P.flag}</i>${t("appName")}</div>`+["home","today","train","exam","analysis"].map(k=>`<a href="#${k}" data-v="${k}">${ic(k)}${t("nav_"+k)}</a>`).join("")+`<div class="sep"></div>`+MODS.map(k=>`<a href="#${k}" data-v="${k}">${ic(k)}${t("m_"+k)}</a>`).join("");
+  $("#side").innerHTML=`<div class="brand"><i>${P.flag}</i>${t("appName")}</div>`+["home","today","train","exam","analysis"].map(k=>`<a href="#${k}" data-v="${k}">${ic(k)}${t("nav_"+k)}</a>`).join("")+`<div class="sep"></div>`+MODS_F().map(k=>`<a href="#${k}" data-v="${k}">${ic(k)}${t("m_"+k)}</a>`).join("");
   $("#bottom").innerHTML=["home","today","train","exam","more"].map(k=>`<a href="#${k}" data-v="${k}">${ic(k)}<span>${t("nav_"+k)}</span></a>`).join("");
 }
 const TITLES={home:()=>t("appName"),today:()=>t("todayPlan"),train:()=>t("nav_train"),exam:()=>t("nav_exam"),analysis:()=>t("nav_analysis"),more:()=>t("nav_more")};
@@ -95,14 +98,16 @@ function route(){
   if(EX&&EX.running&&v!=="exam"){EX=null;toast(t("examAbort"))}
   if(CUR_TASK&&taskView(CUR_TASK)!==v)CUR_TASK=null;
   curView=v;
-  $$("#side a,#bottom a").forEach(a=>a.classList.toggle("on",a.dataset.v===v||(v!=="home"&&a.dataset.v==="more"&&MODS.includes(v))));
+  $$("#side a,#bottom a").forEach(a=>a.classList.toggle("on",a.dataset.v===v||(v!=="home"&&a.dataset.v==="more"&&MODS_F().includes(v))));
   setTop(v);const el=$("#view");el.innerHTML="";VIEWS[v](el);taskBar();window.scrollTo(0,0);
 }
 /* ===== akıllı koç: günlük program ===== */
 const taskView=tk=>tk.type==="mix"||tk.type==="train"?"train":tk.type;
 const fill=(s,o)=>s.replace(/\{(\w+)\}/g,(m,k)=>o[k]??m);
 function daysSince(tp){const l=[...LOG].reverse().find(x=>x.t===tp);if(!l)return null;return Math.round((new Date(today())-new Date(l.d))/864e5)}
-function makeDay(){const key="day_"+today();let D=ld(key,null);if(D&&D.v===2)return D;
+function makeDay(){const key="day_"+today();let D=ld(key,null);
+  if(D&&D.v===2&&hasStories()&&!D.tasks.some(x=>x.type==="story")){const tk={type:"story",n:4,id:today()+"|"+D.tasks.length,date:today()};D.tasks.splice(1,0,tk);sv(key,D)}
+  if(D&&D.v===2)return D;
   const ts=GEN_SET().filter(k=>k!=="word"),wk=curWeek(),focus=P.plan.topicsByWeek[wk-1]||[],reasons=[];
   const sc=ts.map(k=>{const a=topicAcc(k),ds=daysSince(k),due=Object.entries(SRS).filter(([r,s])=>r.startsWith(k+"|")&&s.w>0&&s.b<=2).length;
     let s=(a===null?1.2:(1-a)*2.5)+Math.min(ds??3,7)*.15+(focus.includes(k)?.9:0)+Math.min(due,10)*.08+Math.random()*.25;return{k,s,a,ds,due}}).sort((a,b)=>b.s-a.s);
@@ -114,10 +119,10 @@ function makeDay(){const key="day_"+today();let D=ld(key,null);if(D&&D.v===2)ret
   const dow=new Date().getDay(),ed=SET.examDate?Math.ceil((new Date(SET.examDate)-new Date(today()))/864e5):null;
   const examDay=dow===6||(ed!==null&&ed>=0&&ed<=21&&dow%3===0);if(examDay&&ed!==null&&ed>=0&&ed<=21)reasons.push(fill(t("r_exam"),{d:ed}));
   const rl=(window.SpeechRecognition||window.webkitSpeechRecognition)?["write","dict","pron"]:["write","dict"],rot=rl[Math.floor(Date.now()/864e5)%rl.length];
-  const tasks=[{type:"vocab",n:10},{type:"train",topic:A.k,n:n1}];if(B)tasks.push({type:"train",topic:B.k,n:10});
+  const tasks=[{type:"vocab",n:10}];if(hasStories())tasks.push({type:"story",n:4});tasks.push({type:"train",topic:A.k,n:n1});if(B)tasks.push({type:"train",topic:B.k,n:10});
   tasks.push({type:dow%2?"read":"listen",n:3});tasks.push({type:rot,n:rot==="write"?1:3});tasks.push(examDay?{type:"exam",n:12}:{type:"mix",n:15});
   tasks.forEach((x,i)=>{x.id=today()+"|"+i;x.date=today()});D={v:2,date:today(),tasks,reasons};sv(key,D);return D}
-const taskLabel=tk=>tk.type==="train"?`${t("taskTrain")}: ${topicName(tk.topic)}`:t({vocab:"taskVocab",mix:"taskMix",read:"taskRead",listen:"taskListen",dict:"taskDict",write:"taskWrite",pron:"taskPron",exam:"taskExam"}[tk.type]);
+const taskLabel=tk=>tk.type==="train"?`${t("taskTrain")}: ${topicName(tk.topic)}`:t({story:"taskStory",vocab:"taskVocab",mix:"taskMix",read:"taskRead",listen:"taskListen",dict:"taskDict",write:"taskWrite",pron:"taskPron",exam:"taskExam"}[tk.type]);
 const taskProg=tk=>Math.min(tk.n,LOG.filter(x=>x.k===tk.id).length);
 const taskDone=tk=>taskProg(tk)>=tk.n;
 function dayState(){const D=makeDay();const done=D.tasks.filter(taskDone).length,next=D.tasks.find(x=>!taskDone(x));return{D,done,next}}
@@ -150,16 +155,27 @@ VIEWS.home=el=>{
    <div class="row"><a class="b" href="#train">${ic("train")} ${t("continueTrain")}</a>${weak?`<button class="b ghost" id="hWeak">${t("weakest")}: ${esc(topicName(weak[0]))}</button>`:""}<a class="b ghost" href="#exam">${t("startExam")}</a></div></div>
    ${(()=>{const s=dayState();return `<div class="card"><div class="row between"><h3 style="margin:0">📋 ${t("todayPlan")}: ${s.done}/${s.D.tasks.length} ${t("dayDone")}</h3>${s.next?`<button class="b pri sm" id="hNext">${t("nextTask")}: ${esc(taskLabel(s.next))} →</button>`:`<span>🎉</span>`}</div><div class="prog" style="margin:10px 0 0"><i style="width:${s.done/s.D.tasks.length*100}%"></i></div></div>`})()}
    <div class="card"><h3 style="margin-top:0">${t("levels")}</h3><div class="lvchips">${tk.map(k=>{const a=topicAcc(k);const c=a===null?"var(--line)":a>=.8?"var(--ok)":a>=.6?"var(--gold)":"var(--bad)";return `<a class="lvchip" href="#train/${k}" style="text-decoration:none;color:inherit"><i style="background:${c}"></i>${esc(topicName(k))} <span class="mut">${t("lv")}${lv(k)}</span></a>`}).join("")}</div></div>
-   <div class="grid g3" style="margin-top:14px">${MODS.filter(m=>m!=="settings").map(m=>`<a class="card mod" href="#${m}"><span class="ic">${ic(m)}</span><span><b>${t("m_"+m)}</b><span>${t("d_"+m)}</span></span></a>`).join("")}</div>`;
+   <div class="grid g3" style="margin-top:14px">${MODS_F().filter(m=>m!=="settings").map(m=>`<a class="card mod" href="#${m}"><span class="ic">${ic(m)}</span><span><b>${t("m_"+m)}</b><span>${t("d_"+m)}</span></span></a>`).join("")}</div>`;
   if(weak)$("#hWeak").onclick=()=>location.hash="train/"+weak[0];const hn=$("#hNext");if(hn)hn.onclick=()=>startTask(dayState().next);
 };
+VIEWS.story=el=>{if(!hasStories()){location.hash="home";return}const tdk=today(),ti=storyIdx(tdk);let sel=+(location.hash.split("/")[1]??ti);if(!(sel>=0&&sel<STORIES_DE.length))sel=ti;
+  const S=STORIES_DE[sel],readSet=ld("storiesRead",[]);
+  const past=[...Array(7)].map((_,i)=>{const d=new Date(Date.now()-i*864e5);return storyIdx(dkOf(d))});
+  el.innerHTML=`<div class="card" style="max-width:820px"><div class="row between"><span class="pill">${sel===ti?"📅 "+t("storyOf"):""}${S.lv}</span>${readSet.includes(sel)?`<span class="pill" style="color:var(--ok)">✓ ${t("storyRead")}</span>`:""}</div>
+   <h2 style="margin:10px 0 12px" dir="ltr">${esc(S.t)}</h2><div class="text" dir="ltr" style="font-size:17.5px">${esc(S.x)}</div>
+   <details style="margin-top:12px"><summary style="cursor:pointer;font-weight:700">📖 ${t("keyWords")}</summary><div style="margin-top:6px">${S.w.map(w=>`<div class="qa"><b dir="ltr">${esc(w[0])}</b> <span class="mut">— ${esc(SET.ui==="tr"?w[1]:w[2])}</span></div>`).join("")}</div></details>
+   <h3>${t("chooseAns")}</h3><div id="sQ" dir="ltr">${qaBlock(S.q,"mc")}</div><div class="row" style="margin-top:12px"><button class="b pri" id="sC">${t("check")}</button></div><div id="sFb"></div></div>
+   <div class="card" style="max-width:820px"><h3 style="margin-top:0">${t("prevStories")}</h3><div class="lvchips">${[...new Set(past)].map((i,k)=>`<a class="lvchip" href="#story/${i}" style="text-decoration:none;color:inherit;${i===sel?"border-color:var(--acc)":""}">${readSet.includes(i)?"✓ ":""}${esc(STORIES_DE[i].t)}</a>`).join("")}</div></div>`;
+  const ans=qaBind($("#sQ"));let checked=false;
+  $("#sC").onclick=()=>{const k=qaCheck($("#sQ"),S.q,"mc",ans);if(!checked){checked=true;S.q.forEach((q,j)=>logAns("story","story|"+sel+"|"+j,{tr:S.t,en:S.t},ans[j]===q[2],ans[j]!=null?q[1][ans[j]]:"–",q[1][q[2]],{tr:"",en:""}));if(!readSet.includes(sel)){readSet.push(sel);sv("storiesRead",readSet)}}
+    $("#sFb").innerHTML=`<div class="fb ${k===S.q.length?"ok":"no"}"><b>${k}/${S.q.length}</b></div>`}};
 VIEWS.today=el=>{const {D,done,next}=dayState();
   el.innerHTML=`<div class="card hero"><div class="row between"><div><div class="mut small">${new Date().toLocaleDateString(SET.ui,{weekday:"long",day:"numeric",month:"long"})}</div><h2 style="margin:4px 0 0;color:#fff">${t("todayPlan")}</h2></div><div class="ring" style="--p:${Math.round(done/D.tasks.length*100)}"><b>${done}/${D.tasks.length}</b></div></div>
    ${next?`<button class="b" id="tdGo" style="margin-top:14px">▶ ${t("nextTask")}: ${esc(taskLabel(next))}</button>`:`<p style="margin:14px 0 0;font-weight:700">${t("allDone")}</p>`}</div>
    <div class="card"><div>${D.tasks.map((tk,i)=>{const d=taskDone(tk),cur=next===tk,lock=!d&&!cur,p=taskProg(tk);return `<div class="task ${d?"done":cur?"cur":"lock"}"><span class="n">${d?"✓":i+1}</span><div class="bd"><b>${esc(taskLabel(tk))}</b><div class="small mut">${p}/${tk.n}${lock?" · 🔒 "+t("locked"):""}</div></div>${cur?`<button class="b pri sm" data-i="${i}">${p?t("continueTask"):t("startTask")}</button>`:""}</div>`}).join("")}</div><p class="small mut" style="margin-bottom:0">${t("autoMark")}</p></div>
    <div class="card"><h3 style="margin-top:0">🧠 ${t("coach")} · ${t("why")}</h3><ul style="margin:0;padding-inline-start:1.2em">${D.reasons.map(r=>`<li>${esc(r)}</li>`).join("")}</ul></div>`;
   if(next)$("#tdGo").onclick=()=>startTask(next);el.querySelectorAll("button[data-i]").forEach(b=>b.onclick=()=>startTask(D.tasks[+b.dataset.i]))};
-VIEWS.more=el=>{el.innerHTML=`<div class="grid g3">${["train","exam","analysis"].concat(MODS).map(m=>`<a class="card mod" href="#${m}"><span class="ic">${ic(m)}</span><span><b>${["train","exam","analysis"].includes(m)?t("nav_"+m):t("m_"+m)}</b><span>${t("d_"+m)}</span></span></a>`).join("")}</div>`};
+VIEWS.more=el=>{el.innerHTML=`<div class="grid g3">${["train","exam","analysis"].concat(MODS_F()).map(m=>`<a class="card mod" href="#${m}"><span class="ic">${ic(m)}</span><span><b>${["train","exam","analysis"].includes(m)?t("nav_"+m):t("m_"+m)}</b><span>${t("d_"+m)}</span></span></a>`).join("")}</div>`};
 
 /* --- antrenman --- */
 let TR={};
