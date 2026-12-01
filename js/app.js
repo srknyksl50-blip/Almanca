@@ -1,0 +1,319 @@
+(function(){
+const {rnd,shuf,cap}=window.U;
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
+const norm=s=>String(s).toLowerCase().replace(/[.,!?;:„“"”'’()]/g,"").replace(/\s+/g," ").trim();
+const gl=(k,d)=>{try{const v=JSON.parse(localStorage.getItem("dk_"+k));return v??d}catch(e){return d}};
+const gs=(k,v)=>{try{localStorage.setItem("dk_"+k,JSON.stringify(v))}catch(e){}};
+let SET=gl("settings",{ui:"tr",lang:"de",goal:30});
+const ld=(k,d)=>gl(SET.lang+"_"+k,d),sv=(k,v)=>gs(SET.lang+"_"+k,v);
+const t=k=>(I18N[SET.ui]&&I18N[SET.ui][k])??I18N.tr[k]??k;
+const tx=o=>o&&typeof o==="object"&&!Array.isArray(o)?(o[SET.ui]&&o[SET.ui]!=="—"?o[SET.ui]:o.tr):o;
+let P=PACKS[SET.lang]||PACKS.de;
+const toast=m=>{const d=document.createElement("div");d.className="toast";d.textContent=m;document.body.appendChild(d);setTimeout(()=>d.remove(),2200)};
+
+/* eski sürümden veri taşıma */
+(function migrate(){try{if(gl("migrated",0))return;const old=k=>{try{return JSON.parse(localStorage.getItem("b1b2_"+k))}catch(e){return null}};
+  const map={log:"log",srs:"srs",lvl:"lvl",done:"olddone"};let any=0;Object.entries(map).forEach(([o,n])=>{const v=old(o);if(v!=null){gs("de_"+n,v);any=1}});
+  const st=old("stats");if(st&&st.known)gs("de_known",st.known);for(let i=0;i<8;i++){const d=old("draft"+i);if(d)gs("de_draft"+i,d)}
+  if(any){const L=gl("de_log",[]);L.forEach(x=>{if(x.t==="wort")x.t="word";if(typeof x.l==="string")x.l={tr:x.l,en:x.l};if(typeof x.x==="string")x.x={tr:x.x,en:x.x}});gs("de_log",L)}gs("migrated",1)}catch(e){}})();
+
+/* ===== ses ===== */
+let voices=[];const loadV=()=>{try{voices=speechSynthesis.getVoices()}catch(e){}};if("speechSynthesis" in window){loadV();speechSynthesis.onvoiceschanged=loadV}
+function speak(lines,rate=.95){if(!("speechSynthesis" in window))return false;speechSynthesis.cancel();const lang=P.tts,v=voices.find(x=>x.lang===lang)||voices.find(x=>x.lang&&x.lang.slice(0,2)===lang.slice(0,2));
+  if(!v&&voices.length)return false;(Array.isArray(lines)?lines:[lines]).forEach(l=>{const u=new SpeechSynthesisUtterance(l);u.lang=lang;if(v)u.voice=v;u.rate=rate;speechSynthesis.speak(u)});return true}
+const stopSpeak=()=>{try{speechSynthesis.cancel()}catch(e){}};
+
+/* ===== kayıt, seviye, analiz ===== */
+let LOG=ld("log",[]),LVL=ld("lvl",{}),SRS=ld("srs",{}),RECENT=ld("recent",[]);
+function reloadLang(){P=PACKS[SET.lang];LOG=ld("log",[]);LVL=ld("lvl",{});SRS=ld("srs",{});RECENT=ld("recent",[]);document.body.className="lang-"+SET.lang;document.documentElement.lang=SET.ui}
+const lv=tp=>LVL[tp]||1;
+const EXTRA={read:"m_read",listen:"m_listen",dict:"m_dict",pron:"m_pron",sent:"m_sent",write:"m_write"};
+const topicName=k=>P.topics[k]?tx(P.topics[k]):EXTRA[k]?t(EXTRA[k]):k;
+function logAns(tp,r,l,ok,g,e,x){
+  LOG.push({t:tp,r,l,ok:ok?1:0,d:today(),g,e,x});if(LOG.length>5000)LOG=LOG.slice(-5000);sv("log",LOG);
+  const s=SRS[r]||{b:1,n:0,w:0};s.n++;if(ok)s.b=Math.min(5,s.b+1);else{s.b=1;s.w++}s.due=Date.now()+(ok?[0,1,2,4,8,16][s.b]*864e5:0);SRS[r]=s;sv("srs",SRS);
+  const rec=LOG.filter(x=>x.t===tp).slice(-20),acc=rec.filter(x=>x.ok).length/rec.length,L=lv(tp);
+  if(rec.length>=15&&acc>=.85&&L<3){LVL[tp]=L+1;sv("lvl",LVL);return "up"}
+  if(rec.length>=15&&acc<.5&&L>1){LVL[tp]=L-1;sv("lvl",LVL);return "down"}return "";
+}
+const topicAcc=tp=>{const r=LOG.filter(x=>x.t===tp).slice(-30);return r.length?r.filter(x=>x.ok).length/r.length:null};
+
+/* çekirdek üreticiler */
+function genGram(){const pool=P.G.filter(x=>lv("gram")>=2||x.lv==="B1");const due=pool.filter(x=>{const s=SRS["gram|"+x.id];return !s||s.due<=Date.now()});const x=rnd(due.length?due:pool);
+  return{r:"gram|"+x.id,l:{tr:x.q,en:x.q},q:x.q,right:x.o[0],wrong:x.o.slice(1),e:x.e}}
+function genArtDe(){const src=Math.random()<.5&&P.nouns.length?P.nouns:P.V.filter(x=>["der","die","das"].includes(x.a));const x=rnd(src);
+  return{r:"art|"+x.w,l:{tr:"Artikel: "+x.a+" "+x.w,en:"Article: "+x.a+" "+x.w},q:"___ "+x.w,right:x.a,wrong:["der","die","das"].filter(a=>a!==x.a),e:{tr:`${x.a} ${x.w}. İpucu: -ung, -heit, -keit, -schaft, -ion → die; -chen, -lein, -um, -ment → das; -er (kişi), -ling, -ismus → der.`,en:`${x.a} ${x.w}. Tip: -ung, -heit, -keit, -schaft, -ion → die; -chen, -lein, -um, -ment → das; -er (person), -ling, -ismus → der.`}}}
+function genWord(){const pool=P.V.filter(x=>lv("word")>=2||x.lv==="B1"),x=rnd(pool);return{r:"word|"+x.w,l:{tr:x.w,en:x.w},q:(x.a&&x.a!=="–"?x.a+" ":"")+x.w,right:tx(x.m),wrong:shuf(P.V.filter(y=>y!==x)).slice(0,8).map(y=>tx(y.m)),e:{tr:x.w+" = "+x.m.tr,en:x.w+" = "+x.m.en}}}
+function gens(){const g={...P.gens,gram:genGram,word:genWord};if(P.hasArticles&&!P.gens.art)g.art=genArtDe;return g}
+function build(tp){const q=gens()[tp](lv(tp));const w=[...new Set(q.wrong.filter(x=>x!==q.right))];const opts=shuf([q.right,...shuf(w).slice(0,3)]);return{...q,t:tp,opts,ans:opts.indexOf(q.right)}}
+function pickTopic(only){if(only)return only;const ts=Object.keys(gens());const w=ts.map(k=>{const a=topicAcc(k);return a===null?1.6:.4+(1-a)*2.2});let s=w.reduce((a,b)=>a+b,0)*Math.random();for(let i=0;i<ts.length;i++){s-=w[i];if(s<=0)return ts[i]}return ts[0]}
+function nextQ(only){for(let k=0;k<30;k++){const tp=pickTopic(only);let q=build(tp);
+  if(Math.random()<.35){for(let j=0;j<12;j++){const c=build(tp);if(SRS[c.r]&&SRS[c.r].b<=2&&SRS[c.r].w>0){q=c;break}}}
+  if(!RECENT.includes(q.q)){RECENT.push(q.q);if(RECENT.length>200)RECENT=RECENT.slice(-200);sv("recent",RECENT);return q}}return build(pickTopic(only))}
+
+/* ===== ikonlar ===== */
+const ICO={home:'<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',train:'<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',exam:'<path d="M9 3h6l1 2h3v16H5V5h3z"/><path d="M9 12l2 2 4-4"/>',analysis:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',more:'<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',vocab:'<path d="M4 4h12a4 4 0 0 1 4 4v12H8a4 4 0 0 1-4-4z"/><path d="M8 9h8M8 13h5"/>',sent:'<path d="M4 6h16M4 12h10M4 18h13"/>',read:'<path d="M2 5h7a3 3 0 0 1 3 3v12a2 2 0 0 0-2-2H2zM22 5h-7a3 3 0 0 0-3 3v12a2 2 0 0 1 2-2h8z"/>',listen:'<path d="M3 14v-2a9 9 0 0 1 18 0v2"/><path d="M3 14h4v6H3zM17 14h4v6h-4z"/>',dict:'<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',pron:'<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4"/>',write:'<path d="M4 4h16v12H5.2L4 17.2z"/><path d="M8 8h8M8 12h5"/>',speak:'<path d="M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-6.4A8 8 0 1 1 21 12z"/>',guide:'<circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16v.5"/>',plan:'<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/>',settings:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'};
+const ic=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICO[k]}</svg>`;
+const MODS=["plan","vocab","sent","read","listen","dict","pron","write","speak","guide","settings"];
+
+/* ===== kabuk ===== */
+function shell(){
+  $("#side").innerHTML=`<div class="brand"><i>${P.flag}</i>${t("appName")}</div>`+["home","train","exam","analysis"].map(k=>`<a href="#${k}" data-v="${k}">${ic(k)}${t("nav_"+k)}</a>`).join("")+`<div class="sep"></div>`+MODS.map(k=>`<a href="#${k}" data-v="${k}">${ic(k)}${t("m_"+k)}</a>`).join("");
+  $("#bottom").innerHTML=["home","train","exam","analysis","more"].map(k=>`<a href="#${k}" data-v="${k}">${ic(k)}<span>${t("nav_"+k)}</span></a>`).join("");
+}
+const TITLES={home:()=>t("appName"),train:()=>t("nav_train"),exam:()=>t("nav_exam"),analysis:()=>t("nav_analysis"),more:()=>t("nav_more")};
+function setTop(v){const title=TITLES[v]?TITLES[v]():t("m_"+v);$("#top").innerHTML=`<button class="back" onclick="history.length>1?history.back():location.hash='home'" aria-label="back" ${["home","train","exam","analysis","more"].includes(v)?'style="visibility:hidden"':""}>‹</button><div class="ttl">${esc(title)}</div><button class="chip-lang" id="langBtn">${P.flag} ${P.name}</button>`;
+  $("#langBtn").onclick=()=>{const ks=Object.keys(PACKS),i=ks.indexOf(SET.lang);SET.lang=ks[(i+1)%ks.length];gs("settings",SET);reloadLang();shell();route();toast(P.flag+" "+P.name)}}
+let curView="";const timers=[];const clearTimers=()=>{timers.forEach(clearInterval);timers.length=0;stopSpeak()};
+function route(){
+  clearTimers();const h=(location.hash||"#home").slice(1).split("/")[0];const v=VIEWS[h]?h:"home";curView=v;
+  $$("#side a,#bottom a").forEach(a=>a.classList.toggle("on",a.dataset.v===v||(v!=="home"&&a.dataset.v==="more"&&MODS.includes(v))));
+  setTop(v);const el=$("#view");el.innerHTML="";VIEWS[v](el);window.scrollTo(0,0);
+}
+addEventListener("hashchange",route);
+const seg=(el,val,fn)=>{el.querySelectorAll("button").forEach(b=>{b.setAttribute("aria-pressed",String(b.dataset.v===String(val)));b.onclick=()=>fn(b.dataset.v)})};
+
+/* ===== görünümler ===== */
+const VIEWS={};
+VIEWS.home=el=>{
+  const tod=LOG.filter(x=>x.d===today()),days=[...new Set(LOG.map(x=>x.d))].sort();let streak=0;{let d=new Date();for(;;){const k=d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");if(days.includes(k)){streak++;d.setDate(d.getDate()-1)}else{if(streak===0&&k===today()){d.setDate(d.getDate()-1);continue}break}}}
+  const acc=LOG.length?Math.round(LOG.filter(x=>x.ok).length/LOG.length*100):0,pct=Math.min(100,Math.round(tod.length/SET.goal*100));
+  const tk=Object.keys(gens());const weak=tk.map(k=>[k,topicAcc(k)]).filter(x=>x[1]!==null).sort((a,b)=>a[1]-b[1])[0];
+  const wk=curWeek(),fw=(P.plan.topicsByWeek[wk-1]||[]);
+  el.innerHTML=`<div class="card hero"><div class="row between" style="align-items:flex-start"><div><div class="mut small">${P.flag} ${P.name} · ${t("tagline")}</div><h1 style="margin-top:4px">${t("hello")}!</h1></div><div class="ring" style="--p:${pct}"><b>${tod.length}/${SET.goal}</b></div></div>
+   <div class="kpis"><div class="kpi"><b>${streak}</b><span>${t("streak")} (${t("days")})</span></div><div class="kpi"><b>%${acc}</b><span>${t("accuracy")}</span></div><div class="kpi"><b>${LOG.length}</b><span>${t("total")}</span></div></div>
+   <div class="row"><a class="b" href="#train">${ic("train")} ${t("continueTrain")}</a>${weak?`<button class="b ghost" id="hWeak">${t("weakest")}: ${esc(topicName(weak[0]))}</button>`:""}<a class="b ghost" href="#exam">${t("startExam")}</a></div></div>
+   ${fw.length?`<div class="card"><div class="row between"><h3 style="margin:0">${t("week")} ${wk}: ${fw.map(topicName).join(" + ")}</h3><a class="b sm" href="#plan">${t("m_plan")}</a></div></div>`:""}
+   <div class="card"><h3 style="margin-top:0">${t("levels")}</h3><div class="lvchips">${tk.map(k=>{const a=topicAcc(k);const c=a===null?"var(--line)":a>=.8?"var(--ok)":a>=.6?"var(--gold)":"var(--bad)";return `<a class="lvchip" href="#train/${k}" style="text-decoration:none;color:inherit"><i style="background:${c}"></i>${esc(topicName(k))} <span class="mut">${t("lv")}${lv(k)}</span></a>`}).join("")}</div></div>
+   <div class="grid g3" style="margin-top:14px">${MODS.filter(m=>m!=="settings").map(m=>`<a class="card mod" href="#${m}"><span class="ic">${ic(m)}</span><span><b>${t("m_"+m)}</b><span>${t("d_"+m)}</span></span></a>`).join("")}</div>`;
+  if(weak)$("#hWeak").onclick=()=>location.hash="train/"+weak[0];
+};
+VIEWS.more=el=>{el.innerHTML=`<div class="grid g3">${["train","exam","analysis"].concat(MODS).map(m=>`<a class="card mod" href="#${m}"><span class="ic">${ic(m)}</span><span><b>${["train","exam","analysis"].includes(m)?t("nav_"+m):t("m_"+m)}</b><span>${t("d_"+m)}</span></span></a>`).join("")}</div>`};
+
+/* --- antrenman --- */
+let TR={};
+VIEWS.train=el=>{
+  const only=(location.hash.split("/")[1])||null;const ks=Object.keys(gens());
+  el.innerHTML=`<div class="seg" id="tTop"><button data-v="">${t("mixed")}</button>${ks.map(k=>`<button data-v="${k}">${esc(topicName(k))}<small>${t("lv")}${lv(k)}</small></button>`).join("")}</div><div class="card" id="tBox"></div>`;
+  seg($("#tTop"),only||"",v=>{location.hash=v?"train/"+v:"train"});
+  if(only||TR.auto){TR.auto=0;tStart(only)}else tHome();
+};
+function tHome(){const box=$("#tBox");const weak=Object.keys(gens()).map(k=>[k,topicAcc(k)]).filter(x=>x[1]!==null).sort((a,b)=>a[1]-b[1]).slice(0,3);
+  box.innerHTML=`<p class="q" style="font-size:18px;font-weight:600">${t("trainIntro")}</p>${weak.length?`<p class="mut">${t("weakest")}: ${weak.map(([k,a])=>`<b>${esc(topicName(k))}</b> (%${Math.round(a*100)})`).join(", ")}</p>`:""}<div class="row"><button class="b pri" id="tGo">${t("start")}: ${t("mixed")} (15)</button></div>`;
+  $("#tGo").onclick=()=>tStart(null)}
+function tStart(only){TR={only,n:0,ok:0,max:only?12:15,wrong:[]};tNext()}
+function tNext(){const box=$("#tBox");if(!box)return;
+  if(TR.n>=TR.max){box.innerHTML=`<p class="q">${t("sessionDone")}: ${TR.ok}/${TR.max} (%${Math.round(TR.ok/TR.max*100)})</p>${TR.wrong.length?`<h3>${t("mistakesRules")}</h3>${TR.wrong.map(w=>`<div class="qa"><b>${esc(tx(w.l))}</b><br><span class="small">${t("yourAns")}: <span style="color:var(--bad)">${esc(w.g)}</span> · ${t("rightAns")}: <span style="color:var(--ok)">${esc(w.right)}</span></span><br><span class="small mut">${esc(tx(w.e))}</span></div>`).join("")}`:`<p>${t("noMistakes")}</p>`}<div class="row" style="margin-top:12px"><button class="b pri" id="tAg">${t("newSession")}</button><a class="b" href="#analysis">${t("toAnalysis")}</a></div>`;$("#tAg").onclick=()=>tStart(TR.only);return}
+  const q=nextQ(TR.only);const long=q.long||q.opts.some(o=>o.length>34);
+  box.innerHTML=`<div class="meta"><span>${TR.n+1}/${TR.max} · ${esc(topicName(q.t))} · ${t("level")} ${lv(q.t)}</span><span>✓ ${TR.ok}</span></div><div class="prog"><i style="width:${TR.n/TR.max*100}%"></i></div><p class="q">${esc(q.q).replace("___",'<span class="gap"></span>').replace("___",'<span class="gap"></span>')}</p><div class="opts ${long?"long":""}">${q.opts.map((o,i)=>`<button class="opt" data-i="${i}">${esc(o)}</button>`).join("")}</div><div id="tFb"></div>`;
+  box.querySelectorAll(".opt").forEach(b=>b.onclick=()=>{const i=+b.dataset.i,ok=i===q.ans;TR.n++;if(ok)TR.ok++;else TR.wrong.push({...q,g:q.opts[i]});
+    const ch=logAns(q.t,q.r,q.l,ok,q.opts[i],q.right,q.e);
+    box.querySelectorAll(".opt").forEach(o=>{o.disabled=true;if(+o.dataset.i===q.ans)o.classList.add("ok")});if(!ok)b.classList.add("no");
+    $("#tFb").innerHTML=`<div class="fb ${ok?"ok":"no"}"><b>${ok?"✓ "+t("correct"):"✗ "+t("rightAns")+": "+esc(q.right)}</b><small>${esc(tx(q.e))}</small>${ch?`<small><b>${ch==="up"?"🎉 ":""}${esc(topicName(q.t))}: ${t(ch==="up"?"lvUp":"lvDown")}</b></small>`:""}<div style="margin-top:10px"><button class="b dark" id="tN">${t("next")} →</button></div></div>`;
+    $("#tN").onclick=tNext;$("#tN").focus()});
+}
+
+/* --- analiz --- */
+VIEWS.analysis=el=>{
+  if(!LOG.length){el.innerHTML=`<div class="card"><p>${t("noData")}</p><a class="b pri" href="#train">${t("start")}</a></div>`;return}
+  const tot=LOG.length,ok=LOG.filter(x=>x.ok).length,days=new Set(LOG.map(x=>x.d)).size;
+  const last7=[...Array(7)].map((_,i)=>{const d=new Date(Date.now()-(6-i)*864e5),k=d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");const r=LOG.filter(x=>x.d===k);return{n:r.length,day:t("dayNames")[d.getDay()]}}),mx=Math.max(1,...last7.map(x=>x.n));
+  const tks=Object.keys(gens()).concat(Object.keys(EXTRA));const byT=tks.map(k=>({k,n:LOG.filter(x=>x.t===k).length,a:topicAcc(k)})).filter(x=>x.n).sort((a,b)=>a.a-b.a);
+  const rules={};LOG.forEach(x=>{const lab=tx(x.l),k=x.t+"::"+lab;(rules[k]=rules[k]||{lab,t:x.t,n:0,w:0}).n++;if(!x.ok){rules[k].w++;rules[k].last=x}});
+  const top=Object.values(rules).filter(r=>r.w).sort((a,b)=>(b.w*b.w/b.n)-(a.w*a.w/a.n)).slice(0,12),weak=byT.filter(x=>x.a<.85&&P.topics[x.k]).slice(0,3);
+  const ex=ld("exams",[]);
+  el.innerHTML=`<div class="grid g4"><div class="card"><div class="mut small">${t("total")}</div><div class="timer">${tot}</div></div><div class="card"><div class="mut small">${t("overall")}</div><div class="timer">%${Math.round(ok/tot*100)}</div></div><div class="card"><div class="mut small">${t("studyDays")}</div><div class="timer">${days}</div></div><div class="card"><div class="mut small">${t("todayDone")}</div><div class="timer">${LOG.filter(x=>x.d===today()).length}</div></div></div>
+  ${weak.length?`<div class="card" style="margin-top:14px"><h3 style="margin-top:0">${t("advice")}</h3><p style="margin:0">${t("adviceTxt").replace("{x}",weak.map(w=>`<b>${esc(topicName(w.k))}</b> (%${Math.round(w.a*100)})`).join(", "))}</p></div>`:""}
+  <div class="grid g2" style="margin-top:14px"><div class="card"><h3 style="margin-top:0">${t("byTopic")}</h3>${byT.map(x=>`<div style="margin:10px 0"><div class="row between small"><span><b>${esc(topicName(x.k))}</b> <span class="mut">${P.topics[x.k]?t("lv")+lv(x.k)+" · ":""}${x.n} ${t("questions")}</span></span><b>%${Math.round(x.a*100)}</b></div><div class="bar"><i style="width:${Math.round(x.a*100)}%;background:${x.a>=.8?"var(--ok)":x.a>=.6?"var(--gold)":"var(--bad)"}"></i></div></div>`).join("")}
+   <h3>${t("last7")}</h3><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px;align-items:end;height:120px">${last7.map(x=>`<div style="display:flex;flex-direction:column;justify-content:flex-end;height:100%;text-align:center"><small>${x.n||""}</small><div style="height:${Math.round(x.n/mx*80)}%;min-height:${x.n?4:0}px;background:var(--acc);border-radius:4px 4px 0 0"></div><small class="mut">${x.day}</small></div>`).join("")}</div></div>
+   <div class="card"><h3 style="margin-top:0">${t("topMistakes")}</h3>${top.map(r=>`<div class="qa"><div class="row between"><b class="small">${esc(r.lab)}</b><span class="pill" style="color:var(--bad)">${r.w}/${r.n}</span></div>${r.last?`<div class="small">${t("lastErr")}: <span style="color:var(--bad)">${esc(r.last.g)}</span> → <span style="color:var(--ok)">${esc(r.last.e)}</span></div><div class="small mut">${esc(tx(r.last.x))}</div>`:""}${P.topics[r.t]?`<button class="b sm" data-t="${r.t}" style="margin-top:6px">${esc(topicName(r.t))} ${t("practice")}</button>`:""}</div>`).join("")||"<p>–</p>"}</div></div>
+  ${ex.length?`<div class="card" style="margin-top:14px"><h3 style="margin-top:0">${t("examHist")}</h3><div class="scroll"><table><tr><th></th><th>${t("sec_read")}</th><th>${t("sec_listen")}</th><th>${t("sec_lang")}</th><th>${t("sec_write")}</th><th></th></tr>${ex.slice(-10).reverse().map(e=>`<tr><td>${e.d} · ${e.lv}</td><td>%${e.s.read}</td><td>%${e.s.listen}</td><td>%${e.s.lang}</td><td>%${e.s.write}</td><td><b style="color:${e.pass?"var(--ok)":"var(--bad)"}">${e.pass?t("passed"):t("failed")}</b></td></tr>`).join("")}</table></div></div>`:""}
+  <div class="row" style="margin-top:14px"><button class="b sm" id="aR">${t("reset")}</button></div>`;
+  el.querySelectorAll("button[data-t]").forEach(b=>b.onclick=()=>location.hash="train/"+b.dataset.t);
+  let armed=0;$("#aR").onclick=()=>{if(!armed){armed=1;$("#aR").textContent=t("sure");return}LOG=[];SRS={};LVL={};RECENT=[];["log","srs","lvl","recent","exams"].forEach(k=>sv(k,k==="log"||k==="recent"||k==="exams"?[]:{}));route()};
+};
+
+/* --- kelime --- */
+let VK={mode:"kart",lv:"B1"};
+VIEWS.vocab=el=>{VK.mode=ld("vMode","kart");VK.lv=ld("vLv","B1");
+  el.innerHTML=`<div class="row between"><div class="seg" id="vM"><button data-v="kart">${t("cards")}</button><button data-v="mean">${t("meaning")}</button><button data-v="type">${t("typing")}</button>${P.hasArticles?`<button data-v="art">${t("articles")}</button>`:""}</div><div class="seg" id="vL"><button data-v="B1">B1</button><button data-v="B2">B2</button><button data-v="all">${t("all")}</button></div></div><div class="card" id="vBox" style="max-width:760px"></div>`;
+  seg($("#vM"),VK.mode,v=>{sv("vMode",v);route()});seg($("#vL"),VK.lv,v=>{sv("vLv",v);route()});vStart()};
+function vStart(){const known=ld("known",[]);let p=P.V.filter(x=>VK.lv==="all"||x.lv===VK.lv);if(VK.mode==="art")p=p.filter(x=>["der","die","das"].includes(x.a));if(VK.mode==="kart"){const u=p.filter(x=>!known.includes(x.w));p=u.length?u:p}VK.deck=shuf(p);VK.i=0;VK.flip=0;VK.r=0;VK.s=0;vRender()}
+const wordH=x=>(x.a&&x.a!=="–"?`<span class="art-${x.a}">${x.a}</span> `:"")+esc(x.w);
+function vRender(){const box=$("#vBox");if(!box)return;const x=VK.deck[VK.i],known=ld("known",[]);
+  if(!x){box.innerHTML=`<p class="q">${t("deckDone")} ${VK.mode!=="kart"?VK.r+"/"+VK.s:""}</p><button class="b pri" id="vA">${t("restart")}</button>`;$("#vA").onclick=vStart;return}
+  const meta=`<div class="meta"><span>${VK.i+1}/${VK.deck.length} · ${x.lv}</span><span>${VK.mode==="kart"?t("learned")+": "+known.length+"/"+P.V.length:"✓ "+VK.r+"/"+VK.s}</span></div>`;
+  const sayW=()=>speak((x.a&&x.a!=="–"?x.a+" ":"")+x.w.replace(/\(.*?\)/g,""));
+  if(VK.mode==="kart"){box.innerHTML=meta+`<div class="flash" id="fl" tabindex="0">${VK.flip?`<div><div class="w">${wordH(x)}</div>${x.p&&x.p!=="–"?`<div class="mut">Pl. die ${esc(x.p)}</div>`:""}<div class="tr">${esc(tx(x.m))}</div></div>`:`<div><div class="tr" style="font-size:26px">${esc(tx(x.m))}</div><small class="mut">${t("flipHint")}</small></div>`}</div><div class="row" style="justify-content:center;margin-top:12px"><button class="b" id="vN">${t("again")}</button><button class="b pri" id="vY">${t("known")} ✓</button><button class="b" id="vS">🔊</button></div>`;
+    const f=()=>{VK.flip=!VK.flip;vRender()};$("#fl").onclick=f;$("#fl").onkeydown=e=>{if(e.key===" "||e.key==="Enter"){e.preventDefault();f()}};$("#vS").onclick=sayW;
+    $("#vN").onclick=()=>{VK.deck.push(x);VK.i++;VK.flip=0;vRender()};$("#vY").onclick=()=>{if(!known.includes(x.w)){known.push(x.w);sv("known",known)}VK.i++;VK.flip=0;vRender()};return}
+  if(VK.mode==="art"||VK.mode==="mean"){const isA=VK.mode==="art";const opts=isA?["der","die","das"]:shuf([tx(x.m),...shuf(P.V.filter(y=>y!==x&&tx(y.m)!==tx(x.m))).slice(0,3).map(y=>tx(y.m))]),right=isA?x.a:tx(x.m);
+    box.innerHTML=meta+`<p class="q" style="text-align:center;font-size:30px">${isA?"___ "+esc(x.w):wordH(x)}</p><div class="opts">${opts.map(o=>`<button class="opt" style="${isA?"text-align:center":""}">${esc(o)}</button>`).join("")}</div><div id="vFb"></div>`;
+    box.querySelectorAll(".opt").forEach(b=>b.onclick=()=>vAns(b.textContent===right,b.textContent,right,isA?"art":"word",x));return}
+  box.innerHTML=meta+`<p class="q" style="text-align:center">${esc(tx(x.m))}</p>${P.hasArticles?`<p class="mut small" style="text-align:center">der/die/das + …</p>`:""}<div class="row"><input type="text" id="vIn" autocomplete="off" autocapitalize="off" spellcheck="false" style="flex:1 1 200px"><button class="b pri" id="vC">${t("check")}</button></div><div id="vFb"></div>`;
+  const inp=$("#vIn");inp.focus();const want=norm((x.a&&x.a!=="–"?x.a+" ":"")+x.w.replace(/\s*\(.*?\)/g,""));const c=()=>vAns(norm(inp.value)===want,inp.value,(x.a&&x.a!=="–"?x.a+" ":"")+x.w,"word",x);$("#vC").onclick=c;inp.onkeydown=e=>{if(e.key==="Enter")c()};
+}
+function vAns(ok,g,right,tp,x){const box=$("#vBox");if(box.dataset.l==="1")return;box.dataset.l="1";VK.s++;if(ok){VK.r++;const k=ld("known",[]);if(!k.includes(x.w)){k.push(x.w);sv("known",k)}}
+  logAns(tp,tp+"|"+x.w,{tr:(tp==="art"?"Artikel: ":"")+(x.a&&x.a!=="–"?x.a+" ":"")+x.w,en:(tp==="art"?"Article: ":"")+(x.a&&x.a!=="–"?x.a+" ":"")+x.w},ok,g,right,{tr:x.w+" = "+x.m.tr,en:x.w+" = "+x.m.en});
+  box.querySelectorAll(".opt").forEach(b=>{b.disabled=true;if(b.textContent===right)b.classList.add("ok");else if(b.textContent===g)b.classList.add("no")});
+  $("#vFb").innerHTML=`<div class="fb ${ok?"ok":"no"}"><b>${ok?"✓ "+t("correct"):"✗ "+t("rightAns")+": "+esc(right)}</b><small>${wordH(x)} = ${esc(tx(x.m))}</small><div style="margin-top:8px"><button class="b dark" id="vNx">${t("next")} →</button></div></div>`;
+  $("#vNx").onclick=()=>{box.dataset.l="0";VK.i++;vRender()};$("#vNx").focus()}
+
+/* --- cümle --- */
+let CK={};
+VIEWS.sent=el=>{const hasTr=P.TR.some(x=>tx(x[0])!=="—"&&(SET.ui!==SET.lang));CK.mode=ld("cMode","order");if(!hasTr)CK.mode="order";
+  el.innerHTML=`<div class="seg" id="cM"><button data-v="order">${t("order")}</button>${hasTr?`<button data-v="tr">${t("translate")}</button>`:""}</div><div class="card" id="cBox" style="max-width:800px"></div>`;
+  seg($("#cM"),CK.mode,v=>{sv("cMode",v);route()});CK.deck=shuf(CK.mode==="order"?P.CS:P.TR);CK.i=0;CK.b=[];CK.p=[];cRender()};
+function cRender(){const box=$("#cBox");if(!box)return;const x=CK.deck[CK.i%CK.deck.length];
+  if(CK.mode==="order"){if(!CK.p.length&&!CK.b.length)CK.p=shuf(x.t.split(" ").map(w=>({w})));const hint=tx(x.m);
+    box.innerHTML=`<div class="meta"><span>${CK.i+1} · ${x.lv}</span><span>${t("buildHint")}</span></div>${hint&&hint!=="—"&&SET.lang!==SET.ui?`<p class="q" style="font-size:18px">${esc(hint)}</p>`:""}<div class="built" id="cB">${CK.b.map((w,j)=>`<button class="tok" data-j="${j}">${esc(w.w)}</button>`).join("")}</div><div class="pool" id="cP">${CK.p.map((w,j)=>`<button class="tok" data-j="${j}">${esc(w.w)}</button>`).join("")}</div><div class="row" style="margin-top:12px"><button class="b pri" id="cC" ${CK.p.length?"disabled":""}>${t("check")}</button><button class="b" id="cX">${t("clear")}</button><button class="b" id="cS">🔊</button><button class="b" id="cK">${t("skip")} →</button></div><div id="cFb"></div>`;
+    $("#cP").querySelectorAll(".tok").forEach(b=>b.onclick=()=>{CK.b.push(CK.p.splice(+b.dataset.j,1)[0]);cRender()});$("#cB").querySelectorAll(".tok").forEach(b=>b.onclick=()=>{CK.p.push(CK.b.splice(+b.dataset.j,1)[0]);cRender()});
+    $("#cX").onclick=()=>{CK.p=CK.p.concat(CK.b);CK.b=[];cRender()};$("#cS").onclick=()=>speak(x.t);const nx=()=>{CK.i++;CK.b=[];CK.p=[];cRender()};$("#cK").onclick=nx;
+    $("#cC").onclick=()=>{const g=CK.b.map(w=>w.w).join(" "),ok=g===x.t;logAns("sent","sent|"+x.t,{tr:x.t,en:x.t},ok,g,x.t,{tr:"",en:""});$("#cFb").innerHTML=`<div class="fb ${ok?"ok":"no"}"><b>${ok?"✓ "+t("perfect"):"✗ "+t("wrongOrder")}</b> ${ok?"":esc(x.t)}<div style="margin-top:8px"><button class="b dark" id="cN">${t("next")} →</button></div></div>`;$("#cN").onclick=nx};return}
+  box.innerHTML=`<div class="meta"><span>${CK.i+1}/${CK.deck.length}</span><span>${t("translate")}</span></div><p class="q">${esc(tx(x[0]))}</p><textarea id="cIn" style="min-height:90px" placeholder="${t("writeHere")}"></textarea><div class="row" style="margin-top:10px"><button class="b pri" id="cA">${t("check")}</button><button class="b" id="cNx">${t("next")} →</button></div><div id="cOut"></div>`;
+  $("#cNx").onclick=()=>{CK.i++;cRender()};
+  $("#cA").onclick=()=>{const v=norm($("#cIn").value);if(!v)return;let best=0,miss=[];x[1].split(" / ").map(norm).forEach(a=>{const aw=a.split(" "),vw=v.split(" "),h=aw.filter(w=>vw.includes(w)),s=Math.round(h.length/aw.length*100);if(s>=best){best=s;miss=aw.filter(w=>!vw.includes(w))}});
+    $("#cOut").innerHTML=`<div class="fb ${best>=85?"ok":"no"}">${t("similarity")}: <b>%${best}</b>${miss.length?` · ${t("missingWords")}: <b>${esc(miss.join(", "))}</b>`:""}</div><div class="model">${esc(x[1])}</div><div class="row" style="margin-top:8px"><button class="b sm" id="cOk">${t("mineOk")} ✓</button></div>`;
+    logAns("sent","tr|"+x[1],{tr:x[1],en:x[1]},best>=85,$("#cIn").value,x[1],{tr:"",en:""});$("#cOk").onclick=()=>{CK.i++;cRender()}};
+}
+
+/* --- okuma / dinleme ortak --- */
+function qaBlock(qs,kind){return qs.map((q,i)=>kind==="rf"?`<div class="qa"><div>${i+1}. ${esc(q[0])}</div><div class="seg" data-i="${i}"><button data-v="1">${t("rf_r")}</button><button data-v="0">${t("rf_f")}</button></div></div>`:`<div class="qa"><div>${i+1}. ${esc(q[0])}</div><div class="seg" data-i="${i}">${q[1].map((o,j)=>`<button data-v="${j}">${esc(o)}</button>`).join("")}</div></div>`).join("")}
+function qaBind(root){const ans={};root.querySelectorAll(".seg[data-i]").forEach(s=>s.querySelectorAll("button").forEach(b=>b.onclick=()=>{ans[s.dataset.i]=+b.dataset.v;s.querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",String(x===b)))}));return ans}
+function qaCheck(root,qs,kind,ans){let k=0;qs.forEach((q,i)=>{const right=kind==="rf"?q[1]:q[2];root.querySelectorAll(`.seg[data-i="${i}"] button`).forEach(b=>{b.style.borderColor=+b.dataset.v===right?"var(--ok)":(ans[i]===+b.dataset.v?"var(--bad)":"");b.style.borderWidth="2px"});if(ans[i]===right)k++});return k}
+VIEWS.read=el=>{let i=ld("rI",0)%P.R.length;el.innerHTML=`<div class="seg" id="rS">${P.R.map((r,j)=>`<button data-v="${j}">${esc(r.t)}</button>`).join("")}</div><div class="card" id="rBox" style="max-width:900px"></div>`;seg($("#rS"),i,v=>{sv("rI",+v);route()});
+  const r=P.R[i];$("#rBox").innerHTML=`<h3 style="margin-top:0">${esc(r.t)}</h3><div class="text">${esc(r.x)}</div><h3>${r.kind==="rf"?t("rf_r")+" / "+t("rf_f"):t("chooseAns")}</h3><div id="rQ">${qaBlock(r.q,r.kind)}</div><div class="row" style="margin-top:12px"><button class="b pri" id="rC">${t("check")}</button></div><div id="rFb"></div>`;
+  const ans=qaBind($("#rQ"));$("#rC").onclick=()=>{const k=qaCheck($("#rQ"),r.q,r.kind,ans);r.q.forEach((q,j)=>logAns("read","read|"+r.t+"|"+j,{tr:r.t,en:r.t},ans[j]===(r.kind==="rf"?q[1]:q[2]),String(ans[j]??"–"),"",{tr:"",en:""}));$("#rFb").innerHTML=`<div class="fb ${k===r.q.length?"ok":"no"}"><b>${k}/${r.q.length}</b></div>`}};
+VIEWS.listen=el=>{let i=ld("lI",0)%P.L.length,plays=0;el.innerHTML=`<p class="mut">${t("listenHint")}</p><div class="seg" id="lS">${P.L.map((r,j)=>`<button data-v="${j}">${esc(r.t)}</button>`).join("")}</div><div class="card" id="lBox" style="max-width:900px"></div>`;seg($("#lS"),i,v=>{sv("lI",+v);route()});
+  const r=P.L[i];$("#lBox").innerHTML=`<h3 style="margin-top:0">${esc(r.t)}</h3><div class="row"><button class="b pri" id="lP">▶ ${t("play")} (0/2)</button><button class="b" id="lSt">■ ${t("stop")}</button></div><div id="lQ" style="margin-top:8px">${qaBlock(r.q,"mc")}</div><div class="row" style="margin-top:12px"><button class="b pri" id="lC">${t("check")}</button><button class="b" id="lT">${t("showText")}</button></div><div id="lFb"></div><div id="lTx"></div>`;
+  $("#lP").onclick=()=>{plays++;$("#lP").textContent=`▶ ${t("play")} (${plays}/2)`;if(!speak(r.lines,.92))toast(t("noVoice"))};$("#lSt").onclick=stopSpeak;
+  const ans=qaBind($("#lQ"));$("#lC").onclick=()=>{const k=qaCheck($("#lQ"),r.q,"mc",ans);r.q.forEach((q,j)=>logAns("listen","listen|"+r.t+"|"+j,{tr:r.t,en:r.t},ans[j]===q[2],String(ans[j]??"–"),"",{tr:"",en:""}));$("#lFb").innerHTML=`<div class="fb ${k===r.q.length?"ok":"no"}"><b>${k}/${r.q.length}</b></div>`};
+  $("#lT").onclick=()=>{$("#lTx").innerHTML=`<div class="text" style="margin-top:12px">${r.lines.map(esc).join("\n\n")}</div>`}};
+
+/* --- dikte --- */
+function diffWords(target,given){const tw=target.split(/\s+/),gw=norm(given).split(" ");const used=new Array(gw.length).fill(0);let ok=0;
+  const html=tw.map(w=>{const n=norm(w),j=gw.findIndex((g,k)=>!used[k]&&g===n);if(j>=0){used[j]=1;ok++;return `<span class="word ok">${esc(w)}</span>`}return `<span class="word miss">${esc(w)}</span>`}).join(" ");return{html,score:Math.round(ok/tw.length*100)}}
+VIEWS.dict=el=>{const deck=shuf(P.dict);let i=0;const draw=()=>{const s=deck[i%deck.length];
+  el.innerHTML=`<div class="card" style="max-width:800px"><p class="mut">${t("dictHint")}</p><div class="row"><button class="b pri" id="dP">▶ ${t("play")}</button><button class="b" id="dS">🐢 ${t("slow")}</button></div><textarea id="dIn" style="min-height:100px;margin-top:12px" placeholder="${t("writeHere")}" autocapitalize="off" spellcheck="false"></textarea><div class="row" style="margin-top:10px"><button class="b dark" id="dC">${t("check")}</button><button class="b" id="dN">${t("skip")} →</button></div><div id="dOut"></div></div>`;
+  $("#dP").onclick=()=>{if(!speak(s,.95))toast(t("noVoice"))};$("#dS").onclick=()=>{if(!speak(s,.65))toast(t("noVoice"))};$("#dN").onclick=()=>{i++;draw()};
+  $("#dC").onclick=()=>{const g=$("#dIn").value;if(!g.trim())return;const r=diffWords(s,g);logAns("dict","dict|"+s,{tr:s,en:s},r.score>=90,g,s,{tr:"",en:""});$("#dOut").innerHTML=`<div class="fb ${r.score>=90?"ok":"no"}"><b>%${r.score}</b><div style="margin-top:6px;line-height:2">${r.html}</div><div style="margin-top:8px"><button class="b dark" id="dNx">${t("next")} →</button></div></div>`;$("#dNx").onclick=()=>{i++;draw()}};
+  setTimeout(()=>speak(s,.95),300)};draw()};
+
+/* --- telaffuz --- */
+VIEWS.pron=el=>{const SR=window.SpeechRecognition||window.webkitSpeechRecognition;const deck=shuf(P.dict);let i=0;
+  const draw=()=>{const s=deck[i%deck.length];el.innerHTML=`<div class="card" style="max-width:800px;text-align:center"><p class="mut">${t("pronHint")}</p><p class="q" style="font-size:22px">${esc(s)}</p><div class="row" style="justify-content:center"><button class="b" id="pL">🔊 ${t("listen")}</button><button class="b" id="pN">${t("skip")} →</button></div><button class="big-mic" id="pM" aria-label="${t("record")}">🎤</button><div class="mut small" id="pSt">${SR?t("record")+" · "+t("pronOnline"):t("noRec")}</div><div id="pOut" style="text-align:left"></div></div>`;
+   $("#pL").onclick=()=>{if(!speak(s,.9))toast(t("noVoice"))};$("#pN").onclick=()=>{i++;draw()};
+   if(!SR){$("#pM").disabled=true;$("#pM").style.opacity=.4;return}
+   $("#pM").onclick=()=>{stopSpeak();const rec=new SR();rec.lang=P.rec;rec.interimResults=false;rec.maxAlternatives=3;$("#pM").classList.add("rec");$("#pSt").textContent=t("recording");
+     rec.onresult=e=>{const alts=[...e.results[0]].map(a=>a.transcript);let best={score:-1};alts.forEach(a=>{const r=diffWords(s,a);if(r.score>best.score)best={...r,a}});
+       logAns("pron","pron|"+s,{tr:s,en:s},best.score>=80,best.a,s,{tr:"",en:""});$("#pOut").innerHTML=`<div class="fb ${best.score>=80?"ok":"no"}"><b>%${best.score}</b> · ${t("heard")}: “${esc(best.a)}”<div style="margin-top:6px;line-height:2">${best.html}</div><div style="margin-top:8px"><button class="b dark" id="pNx">${t("next")} →</button></div></div>`;$("#pNx").onclick=()=>{i++;draw()}};
+     rec.onerror=()=>{$("#pSt").textContent=t("recErr")};rec.onend=()=>{const m=$("#pM");if(m)m.classList.remove("rec")};try{rec.start()}catch(e){$("#pSt").textContent=t("recErr")}}};draw()};
+
+/* --- yazma --- */
+function autoCheck(task,text){const C=P.writeConf,out=[],add=(ok,tr,en)=>out.push([ok,{tr,en}]),words=(text.match(/\S+/g)||[]).length;
+  add(words>=task.words*.9,`Kelime sayısı: ${words} (hedef ~${task.words})`,`Word count: ${words} (target ~${task.words})`);
+  if(task.kind==="formal"){add(C.formalHi.test(text),"Resmî hitap","Formal greeting");add(C.formalBye.test(text),"Resmî kapanış","Formal closing");const b=C.formalBad&&text.match(C.formalBad);add(!b,b?`Resmî metinde uygunsuz: "${b[0]}"`:"Üslup tutarlı",b?`Not suitable in formal writing: "${b[0]}"`:"Consistent register")}
+  if(task.kind==="inf"){add(C.infHi.test(text),"Samimi hitap","Informal greeting");add(C.infBye.test(text),"Samimi kapanış","Informal closing");if(C.infBad){const b=text.match(C.infBad);add(!b,b?`Arkadaşa yazarken "${b[1]}" kullanılmış`:"Hitap tutarlı",b?`Formal "${b[1]}" used with a friend`:"Consistent register")}}
+  const low=" "+text.toLowerCase()+" ",used=C.conn.filter(c=>new RegExp("[^a-zäöüß]"+c+"[^a-zäöüß]").test(low)),need=task.words>=150?6:4;
+  add(used.length>=need,`Bağlaçlar: ${used.length} (${used.slice(0,8).join(", ")||"–"}) · hedef ${need}+`,`Linking words: ${used.length} (${used.slice(0,8).join(", ")||"–"}) · target ${need}+`);
+  const sent=text.split(/[.!?]+\s+/).filter(s=>s.trim()),st=sent.filter(s=>new RegExp("^\\s*"+C.start+"\\b").test(s)).length;
+  add(st<=Math.max(2,sent.length*.4),`${sent.length} cümlenin ${st} tanesi "${C.start}" ile başlıyor`,`${st} of ${sent.length} sentences start with "${C.start}"`);
+  const lc=text.match(/[.!?]\s+[a-zäöü]\w*/);add(!lc,lc?`Küçük harfle başlayan cümle: "${lc[0].trim()}"`:"Cümle başları büyük harf",lc?`Sentence starts lower-case: "${lc[0].trim()}"`:"Sentences start with capitals");
+  if(C.sub){const cm=text.match(C.sub);add(!cm,cm?`Virgül eksik olabilir: "${cm[0].trim()}"`:"Yan cümle virgülleri tamam",cm?`Possible missing comma: "${cm[0].trim()}"`:"Commas before clauses OK")}
+  if(C.verbEnd){const m=text.match(C.verbEnd);add(!m,m?`Yan cümlede fiil sonda olmalı: "${m[0]}…"`:"Yan cümlede fiil yeri doğru görünüyor",m?`Verb should go to the end: "${m[0]}…"`:"Verb position in clauses looks fine")}
+  const rmL=[].concat(...P.RM.map(g=>g.l.map(x=>x[0]))).map(p=>p.split(/[…,(/]/)[0].trim().toLowerCase()).filter(p=>p.length>8),rmU=[...new Set(rmL.filter(p=>low.includes(p)))];
+  add(rmU.length>=2,`Hazır kalıp: ${rmU.length}`,`Useful phrases used: ${rmU.length}`);
+  return{out,score:Math.round(out.filter(x=>x[0]).length/out.length*100)}}
+VIEWS.write=el=>{let i=ld("wI",0)%P.W.length;const w=P.W[i],draft=ld("draft"+i,"");let left=0,run=null;
+  el.innerHTML=`<div class="seg" id="wS">${P.W.map((x,j)=>`<button data-v="${j}">${esc(x.t)}</button>`).join("")}</div><div class="grid g2"><div class="card"><div class="mut small">${esc(w.ex)} · ${w.min} ${t("min")} · ~${w.words} ${t("words")}</div><p style="font-weight:700">${esc(w.task)}</p><ul>${w.pts.map(p=>`<li>${esc(p)}</li>`).join("")}</ul><button class="b sm" id="wM">${t("showModel")}</button><div id="wMo"></div></div>
+   <div class="card"><div class="row between"><span class="timer" id="wT">${w.min}:00</span><button class="b sm" id="wG">▶ ${t("startTimer")}</button></div><textarea id="wIn" style="margin-top:10px" placeholder="${t("writeHere")}">${esc(draft)}</textarea><div class="row between small mut"><span id="wC"></span><span>${t("draftSaved")}</span></div><button class="b pri" id="wA" style="margin-top:8px">${t("autoCheck")}</button><div id="wO"></div></div></div>`;
+  seg($("#wS"),i,v=>{sv("wI",+v);route()});const inp=$("#wIn"),wc=()=>{const n=(inp.value.match(/\S+/g)||[]).length;$("#wC").textContent=`${n} / ~${w.words} ${t("words")}`;$("#wC").style.color=n>=w.words*.9?"var(--ok)":""};wc();inp.oninput=()=>{sv("draft"+i,inp.value);wc()};
+  $("#wG").onclick=()=>{if(run){clearInterval(run);run=null;$("#wG").textContent="▶ "+t("resume");return}if(!left)left=w.min*60;$("#wG").textContent="❚❚ "+t("pause");run=setInterval(()=>{left--;$("#wT").textContent=left>0?`${Math.floor(left/60)}:${String(left%60).padStart(2,"0")}`:t("timeUp");if(left<=0){clearInterval(run);run=null}},1000);timers.push(run)};
+  $("#wM").onclick=()=>{$("#wMo").innerHTML=`<div class="model">${esc(w.model)}</div>`};
+  $("#wA").onclick=()=>{const v=inp.value.trim();if((v.match(/\S+/g)||[]).length<10){$("#wO").innerHTML=`<p class="mut">${t("writeMore")}</p>`;return}const {out,score}=autoCheck(w,v);logAns("write","write|"+w.t,{tr:w.t,en:w.t},score>=60,score+"%","",{tr:"",en:""});
+    $("#wO").innerHTML=`<div class="card" style="margin-top:12px;background:var(--soft)"><b>${t("formScore")}: ${score}/100</b> <span class="small mut">${t("formNote")}</span><ul style="padding-left:1.1em">${out.map(([ok,m])=>`<li>${ok?"✓":"⚠"} ${esc(tx(m))}</li>`).join("")}</ul><b>${t("selfPts")}</b>${w.pts.map(p=>`<label style="display:flex;gap:8px;margin-top:6px"><input type="checkbox" style="width:20px;height:20px"> <span>${esc(p)}</span></label>`).join("")}<p class="small mut">${t("compareTip")}</p></div>`}};
+
+/* --- konuşma --- */
+VIEWS.speak=el=>{let i=ld("sI",0)%P.S.length,ti=0;const s=P.S[i];const draw=()=>{const tp=s.topics[ti%s.topics.length],grp=P.RM[s.rm]||P.RM[0];
+  el.innerHTML=`<div class="seg" id="sS">${P.S.map((x,j)=>`<button data-v="${j}">${esc(x.t)}</button>`).join("")}</div><div class="grid g2"><div class="card"><p class="mut small" style="margin-top:0">${esc(tx(s.info))}</p><p class="q" style="font-size:20px">${esc(tp)}</p><div class="row"><button class="b sm" id="sN">${t("newTopic")}</button>${s.prep?`<button class="b sm" id="sP">${t("prep")} ${s.prep/60} ${t("min")}</button>`:""}<button class="b sm pri" id="sT">${t("talk")} ${s.talk/60} ${t("min")}</button></div><div class="timer" id="sTm" style="margin-top:10px">–</div><h3>${t("phrases")}</h3>${grp.l.map(x=>`<div class="qa"><b>${esc(x[0])}</b><div class="small mut">${esc(SET.ui==="tr"?x[1]:x[2])}</div></div>`).join("")}</div>
+   <div class="card"><h3 style="margin-top:0">${t("partner")}</h3><p class="mut small">${t("partnerHint")}</p><p class="q" id="pQ" style="min-height:60px;font-size:19px">–</p><div class="row"><button class="b pri" id="pX">${t("partnerQ")}</button><button class="b" id="pR">🔊 ${t("repeat")}</button><button class="b" id="p60">60 s</button></div><h3>${t("selfEval")}</h3>${[1,2,3,4,5,6].map(n=>`<label style="display:flex;gap:8px;margin:6px 0"><input type="checkbox" style="width:20px;height:20px"> <span>${t("se"+n)}</span></label>`).join("")}</div></div>`;
+  seg($("#sS"),i,v=>{sv("sI",+v);route()});$("#sN").onclick=()=>{ti++;draw()};
+  const run=(sec,lab)=>{clearTimers();let l=sec;const f=()=>{$("#sTm").textContent=l>0?`${lab} ${Math.floor(l/60)}:${String(l%60).padStart(2,"0")}`:t("timeUp")};f();const h=setInterval(()=>{l--;f();if(l<=0)clearInterval(h)},1000);timers.push(h)};
+  if(s.prep)$("#sP").onclick=()=>run(s.prep,t("prep"));$("#sT").onclick=()=>run(s.talk,t("talk"));$("#p60").onclick=()=>run(60,"");
+  let qi=-1;const say=()=>{if(qi>=0&&!speak(s.qs[qi]))toast(t("noVoice"))};$("#pX").onclick=()=>{qi=(qi+1)%s.qs.length;$("#pQ").textContent=s.qs[qi];say()};$("#pR").onclick=say};draw()};
+
+/* --- deneme sınavı --- */
+let EX=null;
+VIEWS.exam=el=>{if(EX&&EX.running){exDraw();return}
+  el.innerHTML=`<div class="card" style="max-width:820px"><h2>${t("nav_exam")} · ${esc(P.exam.name)}</h2><p>${t("examIntro")}</p><ul><li>${t("sec_read")} · 15 ${t("min")}</li><li>${t("sec_listen")} · 10 ${t("min")}</li><li>${t("sec_lang")} · 12 ${t("questions")} · 12 ${t("min")}</li><li>${t("sec_write")} · 25 ${t("min")}</li></ul><div class="seg" id="eL"><button data-v="B1">B1</button><button data-v="B2">B2</button></div><button class="b pri" id="eGo">${t("examStart")} (62 ${t("min")})</button></div>`;
+  let lvl=ld("eLv","B1");seg($("#eL"),lvl,v=>{sv("eLv",v);route()});
+  $("#eGo").onclick=()=>{const pick=a=>rnd(a.filter(x=>x.lv===lvl).length?a.filter(x=>x.lv===lvl):a);
+    const lang=[];const ks=Object.keys(gens()).filter(k=>k!=="word");for(let n=0;n<12;n++){const k=rnd(ks);const sv0=LVL[k];LVL[k]=lvl==="B2"?3:1;lang.push(build(k));LVL[k]=sv0}
+    const wPool=P.W.filter(w=>w.t.includes(lvl));EX={running:1,lv:lvl,sec:0,end:Date.now()+62*60e3,read:pick(P.R),listen:pick(P.L),lang,write:rnd(wPool.length?wPool:P.W),ans:{read:{},listen:{},lang:{}},text:"",scores:{}};exDraw()}};
+function exDraw(){clearTimers();const el=$("#view"),secs=["read","listen","lang","write"],s=secs[EX.sec];
+  const tick=()=>{const l=Math.max(0,Math.round((EX.end-Date.now())/1000)),tm=$("#eTm");if(tm)tm.textContent=`${Math.floor(l/60)}:${String(l%60).padStart(2,"0")}`;if(l<=0){toast(t("examTimeUp"));exFinish()}};
+  let body="";
+  if(s==="read")body=`<h3>${esc(EX.read.t)}</h3><div class="text">${esc(EX.read.x)}</div><div id="eQ">${qaBlock(EX.read.q,EX.read.kind)}</div>`;
+  if(s==="listen")body=`<h3>${esc(EX.listen.t)}</h3><button class="b pri" id="eP">▶ ${t("play")}</button><div id="eQ">${qaBlock(EX.listen.q,"mc")}</div>`;
+  if(s==="lang")body=EX.lang.map((q,i)=>`<div class="qa"><div>${i+1}. ${esc(q.q)}</div><div class="seg" data-i="${i}">${q.opts.map((o,j)=>`<button data-v="${j}">${esc(o)}</button>`).join("")}</div></div>`).join("");
+  if(s==="write")body=`<p><b>${esc(EX.write.task)}</b></p><ul>${EX.write.pts.map(p=>`<li>${esc(p)}</li>`).join("")}</ul><textarea id="eW" placeholder="${t("writeHere")}">${esc(EX.text)}</textarea><div class="small mut" id="eWc"></div>`;
+  el.innerHTML=`<div class="card" style="max-width:900px"><div class="row between"><b>${t("section")} ${EX.sec+1}/4 · ${t("sec_"+s)}</b><span class="timer" id="eTm"></span></div><div class="prog" style="margin-top:8px"><i style="width:${EX.sec/4*100}%"></i></div>${body}<div class="row" style="margin-top:14px"><button class="b pri" id="eF">${t("finishSection")} →</button></div></div>`;
+  tick();timers.push(setInterval(tick,1000));
+  if(s==="read"||s==="listen"||s==="lang"){const a=qaBind(el);Object.assign(a,EX.ans[s]);EX.ans[s]=a;Object.entries(a).forEach(([i,v])=>{const b=el.querySelector(`.seg[data-i="${i}"] button[data-v="${v}"]`);if(b)b.setAttribute("aria-pressed","true")})}
+  if(s==="listen"){let pl=0;$("#eP").onclick=()=>{if(pl>=2)return;pl++;$("#eP").textContent=`▶ ${t("play")} (${pl}/2)`;if(!speak(EX.listen.lines,.92))toast(t("noVoice"))}}
+  if(s==="write"){const w=$("#eW"),c=()=>{EX.text=w.value;$("#eWc").textContent=`${(w.value.match(/\S+/g)||[]).length} / ~${EX.write.words} ${t("words")}`};c();w.oninput=c}
+  $("#eF").onclick=()=>{stopSpeak();if(EX.sec<3){EX.sec++;exDraw()}else exFinish()};
+}
+function exFinish(){clearTimers();if(!EX)return;const a=EX.ans,pc=(k,n)=>Math.round(k/n*100);
+  const rs=EX.read.q.filter((q,i)=>a.read[i]===(EX.read.kind==="rf"?q[1]:q[2])).length,ls=EX.listen.q.filter((q,i)=>a.listen[i]===q[2]).length;
+  let lg=0;EX.lang.forEach((q,i)=>{const ok=a.lang[i]===q.ans;if(ok)lg++;logAns(q.t,q.r,q.l,ok,q.opts[a.lang[i]]??"–",q.right,q.e)});
+  const ws=EX.text.trim().split(/\s+/).length>=10?autoCheck(EX.write,EX.text).score:0;
+  const s={read:pc(rs,EX.read.q.length),listen:pc(ls,EX.listen.q.length),lang:pc(lg,EX.lang.length),write:ws},pass=Object.values(s).every(v=>v>=60);
+  const hist=ld("exams",[]);hist.push({d:today(),lv:EX.lv,s,pass});sv("exams",hist);const wrong=EX.lang.filter((q,i)=>a.lang[i]!==q.ans);EX=null;
+  const el=$("#view");el.innerHTML=`<div class="card" style="max-width:820px"><h2>${t("examResult")}: <span style="color:${pass?"var(--ok)":"var(--bad)"}">${pass?t("passed"):t("failed")}</span></h2><p class="mut">${t("passNote")}</p>${Object.entries(s).map(([k,v])=>`<div style="margin:12px 0"><div class="row between"><b>${t("sec_"+k)}</b><b>%${v}</b></div><div class="bar"><i style="width:${v}%;background:${v>=60?"var(--ok)":"var(--bad)"}"></i></div></div>`).join("")}
+   ${wrong.length?`<h3>${t("mistakesRules")}</h3>${wrong.map(q=>`<div class="qa small"><b>${esc(q.q)}</b><br>${t("rightAns")}: <span style="color:var(--ok)">${esc(q.right)}</span><br><span class="mut">${esc(tx(q.e))}</span></div>`).join("")}`:""}
+   <div class="row" style="margin-top:12px"><a class="b pri" href="#analysis">${t("toAnalysis")}</a><button class="b" id="eAg">${t("examStart")}</button></div></div>`;$("#eAg").onclick=route}
+
+/* --- plan --- */
+function curWeek(){const st=new Date(P.plan.start+"T00:00:00"),d=Math.floor((Date.now()-st)/864e5);return d<0?1:Math.min(P.plan.weeks,Math.floor(d/7)+1)}
+function weekTasks(n){const tp=P.plan.topicsByWeek[n-1]||[],isEx=P.plan.exam.includes(n),isMock=!tp.length&&!isEx;const T=SET.ui==="tr";
+  if(isEx)return[[T?"Kalıpları sesli tekrar et (Rehber)":"Review phrases aloud (Guide)","#guide"],[T?"1 okuma metni":"1 reading text","#read"],[T?"1 dinleme":"1 listening","#listen"],[T?"Kısa yazma, otomatik kontrol":"Short writing + auto-check","#write"],[T?"Partner simülasyonu":"Partner simulation","#speak"],[T?"SINAV GÜNÜ – başarılar!":"EXAM DAY – good luck!",""],[T?"Dinlen":"Rest",""]];
+  if(isMock)return[[T?"Deneme sınavı 1":"Mock exam 1","#exam"],[T?"Hata analizini incele":"Review insights","#analysis"],[T?"En zayıf konudan 12 soru":"12 questions on weakest topic","#train"],[T?"Yazma görevi":"Writing task","#write"],[T?"Konuşma provası":"Speaking practice","#speak"],[T?"Deneme sınavı 2":"Mock exam 2","#exam"],[T?"Kelime kartları":"Vocabulary cards","#vocab"]];
+  return[[`${topicName(tp[0])}: 2×12 ${T?"soru":"questions"}`,"#train/"+tp[0]],[T?"Kelime kartları (25) + anlam testi":"Vocabulary cards (25) + meaning quiz","#vocab"],[`${t("m_read")} + ${tp[1]?topicName(tp[1]):""}`,"#read"],[T?"Yazma görevi + otomatik kontrol":"Writing task + auto-check","#write"],[T?"Dinleme + dikte":"Listening + dictation","#listen"],[T?"Konuşma ve telaffuz":"Speaking & pronunciation","#pron"],[T?"Günlük karışık + analiz":"Daily mix + insights","#train"]]}
+VIEWS.plan=el=>{const done=ld("plan",{});let sel=ld("planSel",curWeek());const pw=n=>(done[n]||[]).filter(Boolean).length/7;
+  const draw=()=>{const tk=weekTasks(sel),a=done[sel]||[];
+   el.innerHTML=`<div class="card"><p class="mut" style="margin-top:0">${t("planIntro")} · ${t("week")} ${curWeek()}</p><div class="wk">${[...Array(P.plan.weeks)].map((_,j)=>{const n=j+1,p=pw(n),ex=P.plan.exam.includes(n);return `<button class="${ex?"ex":""} ${p===1&&!ex?"done":""} ${n===sel?"sel":""}" data-n="${n}">${!ex&&p<1?`<i style="height:${p*100}%"></i>`:""}<span>${ex?"🎯":n}</span></button>`}).join("")}</div></div>
+   <div class="card"><div class="row between"><h2 style="margin:0">${t("week")} ${sel}</h2><div class="row"><button class="b sm" id="pp">‹</button><button class="b sm" id="pn">›</button><button class="b sm" id="pr">${t("resetWeek")}</button></div></div>
+   <p class="mut">${(P.plan.topicsByWeek[sel-1]||[]).map(topicName).join(" · ")}</p><ul class="days">${tk.map(([x,h],i)=>`<li class="${a[i]?"ck":""}"><input type="checkbox" id="pt${i}" ${a[i]?"checked":""}><label class="d" for="pt${i}">${t("dayNames")[(i+1)%7]}</label><span class="t">${esc(x)}${h?` · <a href="${h}">${t("goEx")} →</a>`:""}</span></li>`).join("")}</ul></div>`;
+   el.querySelectorAll(".wk button").forEach(b=>b.onclick=()=>{sel=+b.dataset.n;sv("planSel",sel);draw()});
+   tk.forEach((_,i)=>$("#pt"+i).onchange=e=>{const r=done[sel]||[0,0,0,0,0,0,0];r[i]=e.target.checked?1:0;done[sel]=r;sv("plan",done);draw()});
+   $("#pp").onclick=()=>{if(sel>1){sel--;draw()}};$("#pn").onclick=()=>{if(sel<P.plan.weeks){sel++;draw()}};$("#pr").onclick=()=>{delete done[sel];sv("plan",done);draw()}};draw()};
+
+/* --- rehber --- */
+VIEWS.guide=el=>{let tab=ld("gTab",0);const F=P.formats;
+  el.innerHTML=`<div class="card"><h2>${t("formats")}</h2><div class="scroll"><table><tr>${F.head.map(h=>`<th>${esc(h)}</th>`).join("")}</tr>${F.rows.map(r=>`<tr>${r.map((c,i)=>`<td>${i===0?"<b>"+esc(tx(c))+"</b>":esc(c)}</td>`).join("")}</tr>`).join("")}</table></div><p class="small mut">${esc(tx(F.note))}</p></div>
+  <div class="card"><h2>${t("phrasebook")}</h2><div class="seg" id="gT">${P.RM.map((g,i)=>`<button data-v="${i}">${esc(tx(g.h))}</button>`).join("")}</div><div id="gL"></div></div>
+  <div class="card"><h2>${t("tactics")}</h2><div class="grid g2">${P.tactics.map(([h,x])=>`<div><h3>${esc(tx(h))}</h3><ul>${tx(x).split(" · ").map(s=>`<li>${esc(s)}</li>`).join("")}</ul></div>`).join("")}</div></div>
+  <div class="card"><h2>${t("grammarList")}</h2><div class="lvchips">${Object.keys(gens()).map(k=>`<a class="lvchip" href="#train/${k}" style="text-decoration:none;color:inherit">${esc(topicName(k))} · ${t("lv")}${lv(k)}</a>`).join("")}</div></div>
+  <div class="card"><h2>${t("resources")}</h2><ul>${P.resources.map(([n,u])=>`<li>${u?`<a href="${u}" target="_blank" rel="noopener">${esc(n)}</a>`:esc(n)}</li>`).join("")}</ul></div>`;
+  const drawL=()=>{$("#gL").innerHTML=P.RM[tab].l.map(x=>`<div class="qa"><b>${esc(x[0])}</b> <button class="b sm" data-s="${esc(x[0])}" style="min-height:28px;padding:2px 8px">🔊</button><div class="small mut">${esc(SET.ui==="tr"?x[1]:x[2])}</div></div>`).join("");$("#gL").querySelectorAll("button[data-s]").forEach(b=>b.onclick=()=>speak(b.dataset.s))};
+  const bindT=()=>seg($("#gT"),tab,v=>{tab=+v;sv("gTab",tab);bindT();drawL()});bindT();drawL()};
+
+/* --- ayarlar --- */
+VIEWS.settings=el=>{
+  el.innerHTML=`<div class="card" style="max-width:720px"><h3 style="margin-top:0">${t("learnLang")}</h3><div class="seg" id="sL">${Object.values(PACKS).map(p=>`<button data-v="${p.code}">${p.flag} ${p.name}</button>`).join("")}</div>
+  <h3>${t("uiLang")}</h3><div class="seg" id="sU"><button data-v="tr">🇹🇷 Türkçe</button><button data-v="en">🇬🇧 English</button></div>
+  <h3>${t("dailyGoal")}</h3><div class="seg" id="sG">${[15,30,45,60].map(n=>`<button data-v="${n}">${n}</button>`).join("")}</div>
+  <h3>${t("install")}</h3><p class="small mut">${t("installHint")}</p>
+  <h3>${t("settingsData")}</h3><p class="small mut">${t("offlineOk")}</p><div class="row"><button class="b" id="sE">⬇ ${t("export")}</button><label class="b">⬆ ${t("import")}<input type="file" id="sI" accept=".json,application/json" hidden></label></div></div>`;
+  seg($("#sL"),SET.lang,v=>{SET.lang=v;gs("settings",SET);reloadLang();shell();route()});seg($("#sU"),SET.ui,v=>{SET.ui=v;gs("settings",SET);reloadLang();shell();route()});seg($("#sG"),String(SET.goal),v=>{SET.goal=+v;gs("settings",SET);route()});
+  $("#sE").onclick=()=>{const o={};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k.startsWith("dk_"))o[k]=localStorage.getItem(k)}const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(o)],{type:"application/json"}));a.download="dil-kocu-yedek-"+today()+".json";document.body.appendChild(a);a.click();a.remove()};
+  $("#sI").onchange=e=>{const f=e.target.files[0];if(!f)return;f.text().then(s=>{const o=JSON.parse(s);Object.entries(o).forEach(([k,v])=>{if(k.startsWith("dk_"))localStorage.setItem(k,v)});SET=gl("settings",SET);reloadLang();shell();route();toast(t("imported"))}).catch(()=>toast(t("importErr")))};
+};
+
+/* ===== başlat ===== */
+reloadLang();shell();route();
+window.__DK={build,gens:()=>gens(),P:()=>P,autoCheck};
+})();
