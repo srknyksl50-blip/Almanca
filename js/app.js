@@ -8,8 +8,8 @@ const gl=(k,d)=>{try{const v=JSON.parse(localStorage.getItem("dk_"+k));return v?
 const gs=(k,v)=>{try{localStorage.setItem("dk_"+k,JSON.stringify(v))}catch(e){}};
 let SET=gl("settings",{ui:"tr",lang:"de",goal:30});
 const ld=(k,d)=>gl(SET.lang+"_"+k,d),sv=(k,v)=>gs(SET.lang+"_"+k,v);
-const t=k=>(I18N[SET.ui]&&I18N[SET.ui][k])??I18N.tr[k]??k;
-const tx=o=>o&&typeof o==="object"&&!Array.isArray(o)?(o[SET.ui]&&o[SET.ui]!=="—"?o[SET.ui]:o.tr):o;
+const t=k=>(I18N[SET.ui]&&I18N[SET.ui][k])??I18N.en[k]??I18N.tr[k]??k;
+const tx=o=>{if(!(o&&typeof o==="object"&&!Array.isArray(o)))return o;const v=o[SET.ui];if(v&&v!=="—")return v;return SET.ui==="tr"?o.tr:(o.en&&o.en!=="—"?o.en:o.tr)};
 let P=PACKS[SET.lang]||PACKS.de;
 const toast=m=>{const d=document.createElement("div");d.className="toast";d.textContent=m;document.body.appendChild(d);setTimeout(()=>d.remove(),2200)};
 
@@ -27,7 +27,7 @@ const stopSpeak=()=>{try{speechSynthesis.cancel()}catch(e){}};
 
 /* ===== kayıt, seviye, analiz ===== */
 let LOG=ld("log",[]),LVL=ld("lvl",{}),SRS=ld("srs",{}),RECENT=ld("recent",[]);
-function reloadLang(){P=PACKS[SET.lang];LOG=ld("log",[]);LVL=ld("lvl",{});SRS=ld("srs",{});RECENT=ld("recent",[]);document.body.className="lang-"+SET.lang;document.documentElement.lang=SET.ui}
+function reloadLang(){P=PACKS[SET.lang];LOG=ld("log",[]);LVL=ld("lvl",{});SRS=ld("srs",{});RECENT=ld("recent",[]);document.body.className="lang-"+SET.lang;document.documentElement.lang=SET.ui;document.documentElement.dir=(window.RTL||[]).includes(SET.ui)?"rtl":"ltr"}
 const lv=tp=>LVL[tp]||1;
 const EXTRA={read:"m_read",listen:"m_listen",dict:"m_dict",pron:"m_pron",sent:"m_sent",write:"m_write"};
 const topicName=k=>P.topics[k]?tx(P.topics[k]):EXTRA[k]?t(EXTRA[k]):k;
@@ -68,7 +68,7 @@ function setTop(v){const title=TITLES[v]?TITLES[v]():t("m_"+v);$("#top").innerHT
   $("#langBtn").onclick=()=>{const ks=Object.keys(PACKS),i=ks.indexOf(SET.lang);SET.lang=ks[(i+1)%ks.length];gs("settings",SET);reloadLang();shell();route();toast(P.flag+" "+P.name)}}
 let curView="";const timers=[];const clearTimers=()=>{timers.forEach(clearInterval);timers.length=0;stopSpeak()};
 function route(){
-  clearTimers();const h=(location.hash||"#home").slice(1).split("/")[0];const v=VIEWS[h]?h:"home";curView=v;
+  clearTimers();if(!gl("chosen",0)){welcome();return}const h=(location.hash||"#home").slice(1).split("/")[0];const v=VIEWS[h]?h:"home";curView=v;
   $$("#side a,#bottom a").forEach(a=>a.classList.toggle("on",a.dataset.v===v||(v!=="home"&&a.dataset.v==="more"&&MODS.includes(v))));
   setTop(v);const el=$("#view");el.innerHTML="";VIEWS[v](el);window.scrollTo(0,0);
 }
@@ -77,6 +77,14 @@ const seg=(el,val,fn)=>{el.querySelectorAll("button").forEach(b=>{b.setAttribute
 
 /* ===== görünümler ===== */
 const VIEWS={};
+function welcome(){const nav=navigator.language||"tr",guess=(UI_LANGS.find(l=>nav.toLowerCase().startsWith(l[0]))||UI_LANGS[0])[0];if(!gl("settings",null)){SET.ui=guess;reloadLang()}
+  $("#top").innerHTML=`<div class="ttl">🌍 ${t("chooseLang")}</div>`;$("#bottom").innerHTML="";$("#side").innerHTML="";
+  $("#view").innerHTML=`<div class="card" style="max-width:560px;margin:0 auto"><div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">${UI_LANGS.map(([c,f,n])=>`<button class="b" data-u="${c}" style="justify-content:flex-start;${c===SET.ui?"border-color:var(--acc);border-width:2px":""}">${f} ${n}</button>`).join("")}</div>
+   <h3>${t("learnLang")}</h3><div class="row">${Object.values(PACKS).map(p=>`<button class="b" data-l="${p.code}" style="${p.code===SET.lang?"border-color:var(--acc);border-width:2px":""}">${p.flag} ${p.name}</button>`).join("")}</div>
+   <button class="b pri" id="wGo" style="width:100%;margin-top:18px">${t("cont")} →</button></div>`;
+  $$("#view [data-u]").forEach(b=>b.onclick=()=>{SET.ui=b.dataset.u;gs("settings",SET);reloadLang();welcome()});
+  $$("#view [data-l]").forEach(b=>b.onclick=()=>{SET.lang=b.dataset.l;gs("settings",SET);reloadLang();welcome()});
+  $("#wGo").onclick=()=>{gs("settings",SET);gs("chosen",1);shell();route()}}
 VIEWS.home=el=>{
   const tod=LOG.filter(x=>x.d===today()),days=[...new Set(LOG.map(x=>x.d))].sort();let streak=0;{let d=new Date();for(;;){const k=d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");if(days.includes(k)){streak++;d.setDate(d.getDate()-1)}else{if(streak===0&&k===today()){d.setDate(d.getDate()-1);continue}break}}}
   const acc=LOG.length?Math.round(LOG.filter(x=>x.ok).length/LOG.length*100):0,pct=Math.min(100,Math.round(tod.length/SET.goal*100));
@@ -141,13 +149,28 @@ VIEWS.vocab=el=>{VK.mode=ld("vMode","kart");VK.lv=ld("vLv","B1");
   el.innerHTML=`<div class="row between"><div class="seg" id="vM"><button data-v="kart">${t("cards")}</button><button data-v="mean">${t("meaning")}</button><button data-v="type">${t("typing")}</button>${P.hasArticles?`<button data-v="art">${t("articles")}</button>`:""}</div><div class="seg" id="vL"><button data-v="B1">B1</button><button data-v="B2">B2</button><button data-v="all">${t("all")}</button></div></div><div class="card" id="vBox" style="max-width:760px"></div>`;
   seg($("#vM"),VK.mode,v=>{sv("vMode",v);route()});seg($("#vL"),VK.lv,v=>{sv("vLv",v);route()});vStart()};
 function vStart(){const known=ld("known",[]);let p=P.V.filter(x=>VK.lv==="all"||x.lv===VK.lv);if(VK.mode==="art")p=p.filter(x=>["der","die","das"].includes(x.a));if(VK.mode==="kart"){const u=p.filter(x=>!known.includes(x.w));p=u.length?u:p}VK.deck=shuf(p);VK.i=0;VK.flip=0;VK.r=0;VK.s=0;vRender()}
+const uiFlag=()=>(UI_LANGS.find(l=>l[0]===SET.ui)||["","🌐"])[1];
+function cardBack(x){const isN=x.a&&["der","die","das"].includes(x.a),G={der:"g_m",die:"g_f",das:"g_n"};
+  const ph=x.ph&&P.pron&&SET.ui!=="de"?P.pron(x.ph,SET.ui):x.ph&&SET.ui==="de"?x.ph:"";
+  const kind=isN?t("nounL"):x.perf?t("verbL"):P.hasArticles?t("adjL"):"";
+  let gram=isN?`<bdi><b class="art-${x.a}">${x.a}</b></bdi> = ${t(G[x.a])}${x.p&&x.p!=="–"?` · ${t("g_pl")}: <bdi>die ${esc(x.p)}</bdi>`:""}`:esc(kind);
+  if(x.perf)gram+=` · ${t("perfL")}: <bdi><b>${esc(x.perf)}</b></bdi>`;const cs=x.w.match(/\((.+)\)/);if(cs)gram+=` · <bdi><b>${esc(cs[1])}</b></bdi>`;
+  const tr=x.ex?(SET.ui==="de"?"":tx(x.ex)):"";
+  return `<div style="width:100%"><div class="row between" style="align-items:flex-start"><div><div class="w" dir="ltr" style="font-size:clamp(24px,4.5vw,34px)">${wordH(x)}</div>${ph?`<div class="mut small">${t("pronL")}: <bdi><b>[${esc(ph)}]</b></bdi> · <span title="${t("stressL")}">${t("stressL")}</span></div>`:""}</div>${x.em?`<div style="font-size:40px;line-height:1">${x.em}</div>`:""}</div>
+   <div class="tr" style="margin:10px 0 8px;font-weight:700">${esc(tx(x.m))}</div>
+   ${gram?`<div class="small" style="margin-bottom:8px"><span class="mut">${t("grammarL")}:</span> ${gram}</div>`:""}
+   ${x.ex?`<div style="background:var(--card);border-radius:10px;padding:10px 12px;border:1px solid var(--line)"><div class="small mut">${t("exampleL")}</div><div style="font-weight:600" dir="ltr">${esc(x.ex.de)} <button class="b sm" data-say="${esc(x.ex.de)}" style="min-height:28px;padding:2px 8px">🔊</button></div>${tr?`<div class="small" style="margin-top:4px">${esc(tr)}</div>`:""}</div>`:""}</div>`}
 const wordH=x=>(x.a&&x.a!=="–"?`<span class="art-${x.a}">${x.a}</span> `:"")+esc(x.w);
 function vRender(){const box=$("#vBox");if(!box)return;const x=VK.deck[VK.i],known=ld("known",[]);
   if(!x){box.innerHTML=`<p class="q">${t("deckDone")} ${VK.mode!=="kart"?VK.r+"/"+VK.s:""}</p><button class="b pri" id="vA">${t("restart")}</button>`;$("#vA").onclick=vStart;return}
   const meta=`<div class="meta"><span>${VK.i+1}/${VK.deck.length} · ${x.lv}</span><span>${VK.mode==="kart"?t("learned")+": "+known.length+"/"+P.V.length:"✓ "+VK.r+"/"+VK.s}</span></div>`;
   const sayW=()=>speak((x.a&&x.a!=="–"?x.a+" ":"")+x.w.replace(/\(.*?\)/g,""));
-  if(VK.mode==="kart"){box.innerHTML=meta+`<div class="flash" id="fl" tabindex="0">${VK.flip?`<div><div class="w">${wordH(x)}</div>${x.p&&x.p!=="–"?`<div class="mut">Pl. die ${esc(x.p)}</div>`:""}<div class="tr">${esc(tx(x.m))}</div></div>`:`<div><div class="tr" style="font-size:26px">${esc(tx(x.m))}</div><small class="mut">${t("flipHint")}</small></div>`}</div><div class="row" style="justify-content:center;margin-top:12px"><button class="b" id="vN">${t("again")}</button><button class="b pri" id="vY">${t("known")} ✓</button><button class="b" id="vS">🔊</button></div>`;
-    const f=()=>{VK.flip=!VK.flip;vRender()};$("#fl").onclick=f;$("#fl").onkeydown=e=>{if(e.key===" "||e.key==="Enter"){e.preventDefault();f()}};$("#vS").onclick=sayW;
+  if(VK.mode==="kart"){const fw=ld("vDir","fw")==="fw";
+    const front=fw?`<div>${x.em?`<div style="font-size:44px">${x.em}</div>`:""}<div class="w">${wordH(x)}</div><small class="mut">${t("flipHint")}</small></div>`:`<div>${x.em?`<div style="font-size:44px">${x.em}</div>`:""}<div class="tr" style="font-size:26px">${esc(tx(x.m))}</div><small class="mut">${t("flipHint")}</small></div>`;
+    box.innerHTML=meta+`<div class="seg" id="vD" style="justify-content:center"><button data-v="fw">${P.flag} → ${uiFlag()}</button><button data-v="bw">${uiFlag()} → ${P.flag}</button></div><div class="flash" id="fl" tabindex="0" style="${VK.flip?"place-items:stretch;text-align:start":""}">${VK.flip?cardBack(x):front}</div><div class="row" style="justify-content:center;margin-top:12px"><button class="b" id="vN">${t("again")}</button><button class="b pri" id="vY">${t("known")} ✓</button><button class="b" id="vS">🔊</button></div>${P.hasArticles?`<p class="small mut" style="text-align:center;margin-bottom:0">${t("artLegend")}</p>`:""}`;
+    seg($("#vD"),fw?"fw":"bw",v=>{sv("vDir",v);VK.flip=0;vRender()});
+    const f=e=>{if(e&&e.target.closest("button"))return;VK.flip=!VK.flip;vRender()};$("#fl").onclick=f;$("#fl").onkeydown=e=>{if(e.key===" "||e.key==="Enter"){e.preventDefault();f()}};$("#vS").onclick=sayW;
+    $$("#fl [data-say]").forEach(b=>b.onclick=ev=>{ev.stopPropagation();speak(b.dataset.say,.9)});
     $("#vN").onclick=()=>{VK.deck.push(x);VK.i++;VK.flip=0;vRender()};$("#vY").onclick=()=>{if(!known.includes(x.w)){known.push(x.w);sv("known",known)}VK.i++;VK.flip=0;vRender()};return}
   if(VK.mode==="art"||VK.mode==="mean"){const isA=VK.mode==="art";const opts=isA?["der","die","das"]:shuf([tx(x.m),...shuf(P.V.filter(y=>y!==x&&tx(y.m)!==tx(x.m))).slice(0,3).map(y=>tx(y.m))]),right=isA?x.a:tx(x.m);
     box.innerHTML=meta+`<p class="q" style="text-align:center;font-size:30px">${isA?"___ "+esc(x.w):wordH(x)}</p><div class="opts">${opts.map(o=>`<button class="opt" style="${isA?"text-align:center":""}">${esc(o)}</button>`).join("")}</div><div id="vFb"></div>`;
@@ -304,7 +327,7 @@ VIEWS.guide=el=>{let tab=ld("gTab",0);const F=P.formats;
 /* --- ayarlar --- */
 VIEWS.settings=el=>{
   el.innerHTML=`<div class="card" style="max-width:720px"><h3 style="margin-top:0">${t("learnLang")}</h3><div class="seg" id="sL">${Object.values(PACKS).map(p=>`<button data-v="${p.code}">${p.flag} ${p.name}</button>`).join("")}</div>
-  <h3>${t("uiLang")}</h3><div class="seg" id="sU"><button data-v="tr">🇹🇷 Türkçe</button><button data-v="en">🇬🇧 English</button></div>
+  <h3>${t("uiLang")}</h3><div class="seg" id="sU">${UI_LANGS.map(([c,f,n])=>`<button data-v="${c}">${f} ${n}</button>`).join("")}</div>
   <h3>${t("dailyGoal")}</h3><div class="seg" id="sG">${[15,30,45,60].map(n=>`<button data-v="${n}">${n}</button>`).join("")}</div>
   <h3>${t("install")}</h3><p class="small mut">${t("installHint")}</p>
   <h3>${t("settingsData")}</h3><p class="small mut">${t("offlineOk")}</p><div class="row"><button class="b" id="sE">⬇ ${t("export")}</button><label class="b">⬆ ${t("import")}<input type="file" id="sI" accept=".json,application/json" hidden></label></div></div>`;
