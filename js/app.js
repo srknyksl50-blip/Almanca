@@ -21,8 +21,20 @@ const toast=m=>{const d=document.createElement("div");d.className="toast";d.text
 
 /* ===== ses ===== */
 let voices=[];const loadV=()=>{try{voices=speechSynthesis.getVoices()}catch(e){}};if("speechSynthesis" in window){loadV();speechSynthesis.onvoiceschanged=loadV}
-function speak(lines,rate=.95){if(!("speechSynthesis" in window))return false;speechSynthesis.cancel();const lang=P.tts,v=voices.find(x=>x.lang===lang)||voices.find(x=>x.lang&&x.lang.slice(0,2)===lang.slice(0,2));
-  if(!v&&voices.length)return false;(Array.isArray(lines)?lines:[lines]).forEach(l=>{const u=new SpeechSynthesisUtterance(l);u.lang=lang;if(v)u.voice=v;u.rate=rate;speechSynthesis.speak(u)});return true}
+let keepU=[],warned=0;
+const nl=l=>String(l||"").replace("_","-").toLowerCase();
+function findVoice(){if(!voices.length)loadV();const lang=nl(P.tts);return voices.find(x=>nl(x.lang)===lang)||voices.find(x=>nl(x.lang).startsWith(lang.slice(0,2)))}
+function speak(lines,rate=.95){
+  if(!("speechSynthesis" in window)){toast(t("voiceNo"));return true}
+  const ss=window.speechSynthesis;if(ss.speaking||ss.pending)ss.cancel();if(ss.paused)ss.resume();
+  const v=findVoice();if(!v&&voices.length&&!warned){warned=1;toast(t("voiceMissing"))}
+  let started=false;const batch=(Array.isArray(lines)?lines:[lines]).map(l=>{const u=new SpeechSynthesisUtterance(l);u.lang=P.tts;if(v)u.voice=v;u.rate=rate;u.volume=1;
+    u.onstart=()=>{started=true};u.onend=()=>{started=true};
+    u.onerror=e=>{if(e&&e.error&&!["canceled","interrupted"].includes(e.error))toast(t("voiceMissing"))};return u});
+  keepU=batch;batch.forEach(u=>ss.speak(u));
+  /* bazı Chrome sürümlerinde ilk konuşma düşebiliyor: hiç başlamadıysa bir kez yeniden dene */
+  setTimeout(()=>{if(keepU===batch&&!started&&!ss.speaking&&!ss.pending){batch.forEach(u=>ss.speak(u))}},700);
+  return true}
 const stopSpeak=()=>{try{speechSynthesis.cancel()}catch(e){}};
 
 /* ===== kayıt, seviye, analiz ===== */
@@ -329,9 +341,11 @@ VIEWS.settings=el=>{
   el.innerHTML=`<div class="card" style="max-width:720px"><h3 style="margin-top:0">${t("learnLang")}</h3><div class="seg" id="sL">${Object.values(PACKS).map(p=>`<button data-v="${p.code}">${p.flag} ${p.name}</button>`).join("")}</div>
   <h3>${t("uiLang")}</h3><div class="seg" id="sU">${UI_LANGS.map(([c,f,n])=>`<button data-v="${c}">${f} ${n}</button>`).join("")}</div>
   <h3>${t("dailyGoal")}</h3><div class="seg" id="sG">${[15,30,45,60].map(n=>`<button data-v="${n}">${n}</button>`).join("")}</div>
+  <h3>🔊 ${t("voiceTest")}</h3><div class="row"><button class="b" id="sV">▶ ${t("voiceTest")}</button><span class="small mut" id="sVi"></span></div><p class="small mut">${t("voiceHelp")}</p>
   <h3>${t("install")}</h3><p class="small mut">${t("installHint")}</p>
   <h3>${t("settingsData")}</h3><p class="small mut">${t("offlineOk")}</p><div class="row"><button class="b" id="sE">⬇ ${t("export")}</button><label class="b">⬆ ${t("import")}<input type="file" id="sI" accept=".json,application/json" hidden></label></div></div>`;
   seg($("#sL"),SET.lang,v=>{SET.lang=v;gs("settings",SET);reloadLang();shell();route()});seg($("#sU"),SET.ui,v=>{SET.ui=v;gs("settings",SET);reloadLang();shell();route()});seg($("#sG"),String(SET.goal),v=>{SET.goal=+v;gs("settings",SET);route()});
+  $("#sV").onclick=()=>{loadV();const v=findVoice();$("#sVi").textContent=v?`✓ ${v.name} (${v.lang})`:`⚠ ${t("voiceMissing")} (${voices.length})`;speak(SET.lang==="de"?"Hallo! Das ist ein Test. Hörst du mich?":"Hello! This is a test. Can you hear me?")};
   $("#sE").onclick=()=>{const o={};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k.startsWith("dk_"))o[k]=localStorage.getItem(k)}const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(o)],{type:"application/json"}));a.download="dil-kocu-yedek-"+today()+".json";document.body.appendChild(a);a.click();a.remove()};
   $("#sI").onchange=e=>{const f=e.target.files[0];if(!f)return;f.text().then(s=>{const o=JSON.parse(s);Object.entries(o).forEach(([k,v])=>{if(k.startsWith("dk_"))localStorage.setItem(k,v)});SET=gl("settings",SET);reloadLang();shell();route();toast(t("imported"))}).catch(()=>toast(t("importErr")))};
 };
