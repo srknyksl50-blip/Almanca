@@ -24,7 +24,14 @@ let voices=[];const loadV=()=>{try{voices=speechSynthesis.getVoices()}catch(e){}
 let keepU=[],warned=0;
 const nl=l=>String(l||"").replace("_","-").toLowerCase();
 function findVoice(){if(!voices.length)loadV();const lang=nl(P.tts);return voices.find(x=>nl(x.lang)===lang)||voices.find(x=>nl(x.lang).startsWith(lang.slice(0,2)))}
+const ahash=s=>{let h=5381;for(const c of s)h=((h*33)^c.codePointAt(0))>>>0;return h.toString(36)};
+let AEL=null,AQ=[];
+function playFiles(list,rate){if(!AEL){AEL=new Audio();AEL.preload="auto";AEL.addEventListener("ended",()=>{if(AQ.length)nextFile()})}
+  AQ=list.slice();nextFile();function nextFile(){const f=AQ.shift();if(!f)return;AEL.src=f;AEL.playbackRate=rate;try{AEL.preservesPitch=true}catch(e){}const p=AEL.play();if(p&&p.catch)p.catch(()=>{})}}
 function speak(lines,rate=.95){
+  const arr=Array.isArray(lines)?lines:[lines],set=window.AUDIO&&window.AUDIO[SET.lang];
+  if(set){const files=arr.map(l=>set.has(ahash(l))?`audio/${SET.lang}/${ahash(l)}.mp3`:null);if(files.every(Boolean)){try{speechSynthesis.cancel()}catch(e){}playFiles(files,rate>=.9?1:rate+.1);return true}}
+  if(AEL){AEL.pause();AQ=[]}
   if(!("speechSynthesis" in window)){toast(t("voiceNo"));return true}
   const ss=window.speechSynthesis;if(ss.speaking||ss.pending)ss.cancel();if(ss.paused)ss.resume();
   const v=findVoice();if(!v&&voices.length&&!warned){warned=1;toast(t("voiceMissing"))}
@@ -35,7 +42,7 @@ function speak(lines,rate=.95){
   /* bazı Chrome sürümlerinde ilk konuşma düşebiliyor: hiç başlamadıysa bir kez yeniden dene */
   setTimeout(()=>{if(keepU===batch&&!started&&!ss.speaking&&!ss.pending){batch.forEach(u=>ss.speak(u))}},700);
   return true}
-const stopSpeak=()=>{try{speechSynthesis.cancel()}catch(e){}};
+const stopSpeak=()=>{try{speechSynthesis.cancel()}catch(e){}if(AEL){AEL.pause();AQ=[]}};
 
 /* ===== kayıt, seviye, analiz ===== */
 let LOG=ld("log",[]),LVL=ld("lvl",{}),SRS=ld("srs",{}),RECENT=ld("recent",[]);
@@ -399,7 +406,7 @@ VIEWS.settings=el=>{
   <h3>${t("settingsData")}</h3><p class="small mut">${t("offlineOk")}</p><div class="row"><button class="b" id="sE">⬇ ${t("export")}</button><label class="b">⬆ ${t("import")}<input type="file" id="sI" accept=".json,application/json" hidden></label></div></div>`;
   seg($("#sL"),SET.lang,v=>{SET.lang=v;gs("settings",SET);reloadLang();shell();route()});seg($("#sU"),SET.ui,v=>{SET.ui=v;gs("settings",SET);reloadLang();shell();route()});seg($("#sG"),String(SET.goal),v=>{SET.goal=+v;gs("settings",SET);route()});
   $("#sD").onchange=e=>{SET.examDate=e.target.value;gs("settings",SET);toast("✓")};
-  $("#sV").onclick=()=>{loadV();const v=findVoice();$("#sVi").textContent=v?`✓ ${v.name} (${v.lang})`:`⚠ ${t("voiceMissing")} (${voices.length})`;speak(SET.lang==="de"?"Hallo! Das ist ein Test. Hörst du mich?":"Hello! This is a test. Can you hear me?")};
+  $("#sV").onclick=()=>{const txt=SET.lang==="de"?"Hallo! Das ist ein Test. Hörst du mich?":"Hello! This is a test. Can you hear me?";const af=window.AUDIO&&window.AUDIO[SET.lang]&&window.AUDIO[SET.lang].has(ahash(txt));loadV();const v=findVoice();$("#sVi").textContent=af?"✓ 🎧 MP3":v?`✓ ${v.name} (${v.lang})`:`⚠ ${t("voiceMissing")} (${voices.length})`;speak(txt)};
   $("#sE").onclick=()=>{const o={};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k.startsWith("dk_"))o[k]=localStorage.getItem(k)}const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(o)],{type:"application/json"}));a.download="dil-kocu-yedek-"+today()+".json";document.body.appendChild(a);a.click();a.remove()};
   $("#sI").onchange=e=>{const f=e.target.files[0];if(!f)return;f.text().then(s=>{const o=JSON.parse(s);Object.entries(o).forEach(([k,v])=>{if(k.startsWith("dk_"))localStorage.setItem(k,v)});SET=gl("settings",SET);reloadLang();shell();route();toast(t("imported"))}).catch(()=>toast(t("importErr")))};
 };
