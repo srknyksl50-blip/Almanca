@@ -141,8 +141,11 @@ let INSTALL_EVT=null;addEventListener("beforeinstallprompt",e=>{e.preventDefault
 function shareApp(){const data={title:"Dil Koçu – B1/B2",text:t("shareText"),url:APP_URL};
   if(navigator.share){navigator.share(data).catch(()=>{})}else{try{navigator.clipboard.writeText(t("shareText")+" "+APP_URL).then(()=>toast(t("linkCopied")))}catch(e){toast(APP_URL)}}}
 function installApp(){if(!INSTALL_EVT){toast(t("installHint"));return}INSTALL_EVT.prompt();INSTALL_EVT.userChoice.finally(()=>{INSTALL_EVT=null;const b=$("#instBtn");if(b)b.hidden=true})}
-const shareRow=()=>`<div class="row"><button class="b" id="shBtn">📤 ${t("shareApp")}</button><button class="b pri" id="instBtn" ${INSTALL_EVT?"":"hidden"}>📲 ${t("installApp")}</button></div>`;
-const bindShare=()=>{const s=$("#shBtn");if(s)s.onclick=shareApp;const i=$("#instBtn");if(i)i.onclick=installApp};
+const shareRow=()=>`<div class="row"><button class="b" id="shBtn">📤 ${t("shareApp")}</button><button class="b" id="qrBtn">🔳 ${t("showQR")}</button><button class="b pri" id="instBtn" ${INSTALL_EVT?"":"hidden"}>📲 ${t("installApp")}</button></div>`;
+function showQR(){const o=document.createElement("div");o.style.cssText="position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.75);display:grid;place-items:center;padding:20px";
+  o.innerHTML=`<div style="background:#fff;border-radius:18px;padding:16px;max-width:360px;width:100%;text-align:center;color:#14161a"><img src="qr.png" alt="QR" style="width:100%;height:auto;display:block"><p style="margin:10px 0 12px;font-weight:600">${t("qrHint")}</p><button class="b dark" style="width:100%">✕</button></div>`;
+  o.onclick=()=>o.remove();document.body.appendChild(o)}
+const bindShare=()=>{const s=$("#shBtn");if(s)s.onclick=shareApp;const q=$("#qrBtn");if(q)q.onclick=showQR;const i=$("#instBtn");if(i)i.onclick=installApp};
 /* ===== görünümler ===== */
 const VIEWS={};
 function welcome(){const nav=navigator.language||"tr",guess=(UI_LANGS.find(l=>nav.toLowerCase().startsWith(l[0]))||UI_LANGS[0])[0];if(!gl("settings",null)){SET.ui=guess;reloadLang()}
@@ -164,6 +167,7 @@ VIEWS.home=el=>{
    ${(()=>{const s=dayState();return `<div class="card"><div class="row between"><h3 style="margin:0">📋 ${t("todayPlan")}: ${s.done}/${s.D.tasks.length} ${t("dayDone")}</h3>${s.next?`<button class="b pri sm" id="hNext">${t("nextTask")}: ${esc(taskLabel(s.next))} →</button>`:`<span>🎉</span>`}</div><div class="prog" style="margin:10px 0 0"><i style="width:${s.done/s.D.tasks.length*100}%"></i></div></div>`})()}
    <div class="card"><h3 style="margin-top:0">${t("levels")}</h3><div class="lvchips">${tk.map(k=>{const a=topicAcc(k);const c=a===null?"var(--line)":a>=.8?"var(--ok)":a>=.6?"var(--gold)":"var(--bad)";return `<a class="lvchip" href="#train/${k}" style="text-decoration:none;color:inherit"><i style="background:${c}"></i>${esc(topicName(k))} <span class="mut">${t("lv")}${lv(k)}</span></a>`}).join("")}</div></div>
    <div class="grid g3" style="margin-top:14px">${MODS_F().filter(m=>m!=="settings").map(m=>`<a class="card mod" href="#${m}"><span class="ic">${ic(m)}</span><span><b>${t("m_"+m)}</b><span>${t("d_"+m)}</span></span></a>`).join("")}</div>`;
+  el.insertAdjacentHTML("beforeend",`<div class="card" style="margin-top:14px">${shareRow()}</div>`);bindShare();
   if(weak)$("#hWeak").onclick=()=>location.hash="train/"+weak[0];const hn=$("#hNext");if(hn)hn.onclick=()=>startTask(dayState().next);
 };
 VIEWS.story=el=>{if(!hasStories()){location.hash="home";return}const tdk=today(),ti=storyIdx(tdk);let sel=+(location.hash.split("/")[1]??ti);if(!(sel>=0&&sel<STORIES_DE.length))sel=ti;
