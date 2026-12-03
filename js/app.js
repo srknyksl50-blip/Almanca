@@ -135,6 +135,14 @@ let lastDoneToast="";function taskTick(){if(!CUR_TASK)return;if(taskDone(CUR_TAS
 addEventListener("hashchange",route);
 const seg=(el,val,fn)=>{el.querySelectorAll("button").forEach(b=>{b.setAttribute("aria-pressed",String(b.dataset.v===String(val)));b.onclick=()=>fn(b.dataset.v)})};
 
+/* ===== paylaş / yükle ===== */
+const APP_URL="https://srknyksl50-blip.github.io/Almanca/";
+let INSTALL_EVT=null;addEventListener("beforeinstallprompt",e=>{e.preventDefault();INSTALL_EVT=e;const b=$("#instBtn");if(b)b.hidden=false});
+function shareApp(){const data={title:"Dil Koçu – B1/B2",text:t("shareText"),url:APP_URL};
+  if(navigator.share){navigator.share(data).catch(()=>{})}else{try{navigator.clipboard.writeText(t("shareText")+" "+APP_URL).then(()=>toast(t("linkCopied")))}catch(e){toast(APP_URL)}}}
+function installApp(){if(!INSTALL_EVT){toast(t("installHint"));return}INSTALL_EVT.prompt();INSTALL_EVT.userChoice.finally(()=>{INSTALL_EVT=null;const b=$("#instBtn");if(b)b.hidden=true})}
+const shareRow=()=>`<div class="row"><button class="b" id="shBtn">📤 ${t("shareApp")}</button><button class="b pri" id="instBtn" ${INSTALL_EVT?"":"hidden"}>📲 ${t("installApp")}</button></div>`;
+const bindShare=()=>{const s=$("#shBtn");if(s)s.onclick=shareApp;const i=$("#instBtn");if(i)i.onclick=installApp};
 /* ===== görünümler ===== */
 const VIEWS={};
 function welcome(){const nav=navigator.language||"tr",guess=(UI_LANGS.find(l=>nav.toLowerCase().startsWith(l[0]))||UI_LANGS[0])[0];if(!gl("settings",null)){SET.ui=guess;reloadLang()}
@@ -175,7 +183,7 @@ VIEWS.today=el=>{const {D,done,next}=dayState();
    <div class="card"><div>${D.tasks.map((tk,i)=>{const d=taskDone(tk),cur=next===tk,lock=!d&&!cur,p=taskProg(tk);return `<div class="task ${d?"done":cur?"cur":"lock"}"><span class="n">${d?"✓":i+1}</span><div class="bd"><b>${esc(taskLabel(tk))}</b><div class="small mut">${p}/${tk.n}${lock?" · 🔒 "+t("locked"):""}</div></div>${cur?`<button class="b pri sm" data-i="${i}">${p?t("continueTask"):t("startTask")}</button>`:""}</div>`}).join("")}</div><p class="small mut" style="margin-bottom:0">${t("autoMark")}</p></div>
    <div class="card"><h3 style="margin-top:0">🧠 ${t("coach")} · ${t("why")}</h3><ul style="margin:0;padding-inline-start:1.2em">${D.reasons.map(r=>`<li>${esc(r)}</li>`).join("")}</ul></div>`;
   if(next)$("#tdGo").onclick=()=>startTask(next);el.querySelectorAll("button[data-i]").forEach(b=>b.onclick=()=>startTask(D.tasks[+b.dataset.i]))};
-VIEWS.more=el=>{el.innerHTML=`<div class="grid g3">${["train","exam","analysis"].concat(MODS_F()).map(m=>`<a class="card mod" href="#${m}"><span class="ic">${ic(m)}</span><span><b>${["train","exam","analysis"].includes(m)?t("nav_"+m):t("m_"+m)}</b><span>${t("d_"+m)}</span></span></a>`).join("")}</div>`};
+VIEWS.more=el=>{el.innerHTML=`<div class="card" style="margin-bottom:14px">${shareRow()}</div><div class="grid g3">${["train","exam","analysis"].concat(MODS_F()).map(m=>`<a class="card mod" href="#${m}"><span class="ic">${ic(m)}</span><span><b>${["train","exam","analysis"].includes(m)?t("nav_"+m):t("m_"+m)}</b><span>${t("d_"+m)}</span></span></a>`).join("")}</div>`;bindShare()};
 
 /* --- antrenman --- */
 let TR={};
@@ -418,9 +426,10 @@ VIEWS.settings=el=>{
   <h3>${t("examDate")}</h3><input type="date" id="sD" value="${esc(SET.examDate||"")}" style="max-width:220px">
   <h3>${t("dailyGoal")}</h3><div class="seg" id="sG">${[15,30,45,60].map(n=>`<button data-v="${n}">${n}</button>`).join("")}</div>
   <h3>🔊 ${t("voiceTest")}</h3><div class="row"><button class="b" id="sV">▶ ${t("voiceTest")}</button><span class="small mut" id="sVi"></span></div><p class="small mut">${t("voiceHelp")}</p>
-  <h3>${t("install")}</h3><p class="small mut">${t("installHint")}</p>
+  <h3>${t("install")}</h3><p class="small mut">${t("installHint")}</p>${shareRow()}
   <h3>${t("settingsData")}</h3><p class="small mut">${t("offlineOk")}</p><div class="row"><button class="b" id="sE">⬇ ${t("export")}</button><label class="b">⬆ ${t("import")}<input type="file" id="sI" accept=".json,application/json" hidden></label></div></div>`;
   seg($("#sL"),SET.lang,v=>{SET.lang=v;gs("settings",SET);reloadLang();shell();route()});seg($("#sU"),SET.ui,v=>{SET.ui=v;gs("settings",SET);reloadLang();shell();route()});seg($("#sG"),String(SET.goal),v=>{SET.goal=+v;gs("settings",SET);route()});
+  bindShare();
   $("#sD").onchange=e=>{SET.examDate=e.target.value;gs("settings",SET);toast("✓")};
   $("#sV").onclick=()=>{const txt=SET.lang==="de"?"Hallo! Das ist ein Test. Hörst du mich?":"Hello! This is a test. Can you hear me?";const af=window.AUDIO&&window.AUDIO[SET.lang]&&window.AUDIO[SET.lang].has(ahash(txt));loadV();const v=findVoice();$("#sVi").textContent=af?"✓ 🎧 MP3":v?`✓ ${v.name} (${v.lang})`:`⚠ ${t("voiceMissing")} (${voices.length})`;speak(txt)};
   $("#sE").onclick=()=>{const o={};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k.startsWith("dk_"))o[k]=localStorage.getItem(k)}const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(o)],{type:"application/json"}));a.download="dil-kocu-yedek-"+today()+".json";document.body.appendChild(a);a.click();a.remove()};

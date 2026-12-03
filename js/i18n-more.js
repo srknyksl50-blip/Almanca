@@ -230,5 +230,15 @@ ru:["История дня","Каждый день новая короткая �
 fa:["داستان روز","هر روز یک داستان کوتاه تازه + سؤال","داستان روز","واژه‌های مهم","داستان‌های قبلی","خوانده شد"],
 es:["Historia del día","Cada día una historia corta nueva + preguntas","Historia del día","Palabras clave","Historias anteriores","leída"]};
 Object.entries(K).forEach(([l,a])=>names.forEach((n,i)=>window.I18N[l][n]=a[i]));Object.keys(K).forEach(l=>window.I18N[l].storyOf=window.I18N[l].m_story+" · ")})();
+(function(){const names=["shareApp","shareText","installApp","linkCopied"];const K={
+tr:["Uygulamayı paylaş","B1–B2 sınavına hazırlanmak için ücretsiz uygulama: Almanca ve İngilizce, internetsiz çalışır. Linki aç ve ana ekrana ekle:","Uygulamayı yükle","Link kopyalandı"],
+en:["Share the app","Free app to prepare for B1–B2 exams: German and English, works offline. Open the link and add it to your home screen:","Install the app","Link copied"],
+de:["App teilen","Kostenlose App zur Vorbereitung auf B1–B2-Prüfungen: Deutsch und Englisch, funktioniert offline. Link öffnen und zum Startbildschirm hinzufügen:","App installieren","Link kopiert"],
+ar:["شارك التطبيق","تطبيق مجاني للتحضير لامتحانات B1–B2: الألمانية والإنجليزية، يعمل دون إنترنت. افتح الرابط وأضفه إلى الشاشة الرئيسية:","ثبّت التطبيق","تم نسخ الرابط"],
+uk:["Поділитися застосунком","Безкоштовний застосунок для підготовки до іспитів B1–B2: німецька та англійська, працює офлайн. Відкрий посилання й додай на головний екран:","Встановити застосунок","Посилання скопійовано"],
+ru:["Поделиться приложением","Бесплатное приложение для подготовки к экзаменам B1–B2: немецкий и английский, работает офлайн. Открой ссылку и добавь на главный экран:","Установить приложение","Ссылка скопирована"],
+fa:["اشتراک‌گذاری برنامه","برنامهٔ رایگان برای آمادگی آزمون‌های B1–B2: آلمانی و انگلیسی، بدون اینترنت کار می‌کند. پیوند را باز کن و به صفحهٔ اصلی اضافه کن:","نصب برنامه","پیوند کپی شد"],
+es:["Compartir la app","App gratuita para preparar los exámenes B1–B2: alemán e inglés, funciona sin conexión. Abre el enlace y añádela a la pantalla de inicio:","Instalar la app","Enlace copiado"]};
+Object.entries(K).forEach(([l,a])=>names.forEach((n,i)=>window.I18N[l][n]=a[i]))})();
 window.UI_LANGS=[["tr","🇹🇷","Türkçe"],["en","🇬🇧","English"],["de","🇩🇪","Deutsch"],["ar","🇸🇦","العربية"],["uk","🇺🇦","Українська"],["ru","🇷🇺","Русский"],["fa","🇮🇷","فارسی"],["es","🇪🇸","Español"]];
 window.RTL=["ar","fa"];
