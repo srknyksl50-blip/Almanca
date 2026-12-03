@@ -1,5 +1,5 @@
 const C="dilkocu-v12";
-const F=["./","index.html","manifest.webmanifest","icon-192.png","icon-512.png","qr.png","css/app.css","js/util.js","js/i18n.js","js/i18n-more.js","js/pack-de.js","js/vocab-de-more.js","js/cards-de.js","js/audio-de.js","js/stories-de.js","js/app.js"];
+const F=["./","index.html","manifest.webmanifest","icon-192.png","icon-512.png","qr.png","css/app.css","js/util.js","js/i18n.js","js/i18n-more.js","js/pack-de.js","js/vocab-de-more.js","js/cards-de.js","js/content-de-more.js","js/audio-de.js","js/stories-de.js","js/app.js"];
 self.addEventListener("install",e=>{e.waitUntil(caches.open(C).then(async c=>{await c.addAll(F);
   /* ses dosyalarını arka planda önbelleğe al: internetsiz de çalışsın */
   try{const t=await (await fetch("js/audio-de.js")).text();const hs=JSON.parse(t.slice(t.indexOf("["),t.lastIndexOf("]")+1));for(let i=0;i<hs.length;i+=20)await Promise.all(hs.slice(i,i+20).map(h=>c.add("audio/de/"+h+".mp3").catch(()=>{})))}catch(e){}}));self.skipWaiting()});
