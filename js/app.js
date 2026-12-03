@@ -9,7 +9,8 @@ const gs=(k,v)=>{try{localStorage.setItem("dk_"+k,JSON.stringify(v))}catch(e){}}
 let SET=gl("settings",{ui:"tr",lang:"de",goal:30});SET.lang="de";
 const ld=(k,d)=>gl(SET.lang+"_"+k,d),sv=(k,v)=>gs(SET.lang+"_"+k,v);
 const t=k=>(I18N[SET.ui]&&I18N[SET.ui][k])??I18N.en[k]??I18N.tr[k]??k;
-const tx=o=>{if(!(o&&typeof o==="object"&&!Array.isArray(o)))return o;const v=o[SET.ui];if(v&&v!=="—")return v;return SET.ui==="tr"?o.tr:(o.en&&o.en!=="—"?o.en:o.tr)};
+const tx=o=>{if(!(o&&typeof o==="object"&&!Array.isArray(o)))return o;const v=o[SET.ui];if(v&&v!=="—")return v;if(SET.ui==="tr")return o.tr;
+  if(o.en&&window.EXPL_I18N){const r=EXPL_I18N(o.en,SET.ui);if(r)return r}return o.en&&o.en!=="—"?o.en:o.tr};
 let P=PACKS[SET.lang]||PACKS.de;
 const toast=m=>{const d=document.createElement("div");d.className="toast";d.textContent=m;document.body.appendChild(d);setTimeout(()=>d.remove(),2200)};
 
@@ -372,7 +373,17 @@ function autoCheck(task,text){const C=P.writeConf,out=[],add=(ok,tr,en)=>out.pus
   const low=" "+text.toLowerCase()+" ",used=C.conn.filter(c=>new RegExp("[^a-zäöüß]"+c+"[^a-zäöüß]").test(low)),need=task.words>=150?6:4;
   add(used.length>=need,`Bağlaçlar: ${used.length} (${used.slice(0,8).join(", ")||"–"}) · hedef ${need}+`,`Linking words: ${used.length} (${used.slice(0,8).join(", ")||"–"}) · target ${need}+`);
   const sent=text.split(/[.!?]+\s+/).filter(s=>s.trim()),st=sent.filter(s=>new RegExp("^\\s*"+C.start+"\\b").test(s)).length;
-  add(st<=Math.max(2,sent.length*.4),`${sent.length} cümlenin ${st} tanesi "${C.start}" ile başlıyor`,`${st} of ${sent.length} sentences start with "${C.start}"`);
+  add(st<=Math.max(2,sent.length*.4),`"${C.start}" ile başlayan cümle: ${st}/${sent.length}`,`Sentences starting with "${C.start}": ${st}/${sent.length}`);
+  /* sık yapılan hatalar: sadece bulunursa listelenir */
+  const err=(re,tr,en)=>{const m=text.match(re);if(m)out.push([false,{tr:tr.replace("{m}",m[0].trim()),en:en.replace("{m}",m[0].trim())}])};
+  err(/\b(habe|hast|hat|haben|habt)\b[^.!?]{0,40}?\b(gegangen|gefahren|gekommen|geflogen|geblieben|gelaufen|umgezogen|aufgestanden|eingeschlafen|passiert|geworden|gereist)\b/i,'Hareket/durum değişikliği fiilinde haben: "{m}" → sein kullan (ich bin gegangen).','haben with a verb of movement/change: "{m}" → use sein (ich bin gegangen).');
+  err(/Sehr geehrte Herr\b|Sehr geehrter Frau\b/,'Hitap hatası: "{m}" → Sehr geehrter Herr … / Sehr geehrte Frau …','Greeting error: "{m}" → Sehr geehrter Herr … / Sehr geehrte Frau …');
+  err(/freundlichen Grüße\b|freundliche Grüßen\b/,'Kapanış hatası: "{m}" → Mit freundlichen Grüßen','Closing error: "{m}" → Mit freundlichen Grüßen');
+  err(/\bseid\s+(\d|einem|einer|zwei|drei|vier|langem|Jahren|Monaten|Wochen|gestern)/i,'"{m}" → zaman için "seit" yazılır (seid = ihr seid).','"{m}" → time uses "seit" (seid = ihr seid).');
+  err(/[a-zäöüß]+\s+(aber|sondern)\s+[a-zäöüß]+/,'"aber/sondern" öncesinde virgül eksik olabilir: "{m}"','Possible missing comma before aber/sondern: "{m}"');
+  err(/\b(\w{2,})\s+\1\b/i,'Aynı kelime iki kez: "{m}"','Repeated word: "{m}"');
+  err(/\bwegen\s+dem\b/i,'"{m}" → yazılı dilde "wegen des …" (Genitiv) daha doğru.','"{m}" → written German prefers "wegen des …" (genitive).');
+  const longS=sent.find(s=>(s.match(/\S+/g)||[]).length>32);if(longS)out.push([false,{tr:`Çok uzun cümle (${(longS.match(/\S+/g)||[]).length} kelime) — ikiye böl.`,en:`Very long sentence (${(longS.match(/\S+/g)||[]).length} words) — split it.`}]);
   const lc=text.match(/[.!?]\s+[a-zäöü]\w*/);add(!lc,lc?`Küçük harfle başlayan cümle: "${lc[0].trim()}"`:"Cümle başları büyük harf",lc?`Sentence starts lower-case: "${lc[0].trim()}"`:"Sentences start with capitals");
   if(C.sub){const cm=text.match(C.sub);add(!cm,cm?`Virgül eksik olabilir: "${cm[0].trim()}"`:"Yan cümle virgülleri tamam",cm?`Possible missing comma: "${cm[0].trim()}"`:"Commas before clauses OK")}
   if(C.verbEnd){const m=text.match(C.verbEnd);add(!m,m?`Yan cümlede fiil sonda olmalı: "${m[0]}…"`:"Yan cümlede fiil yeri doğru görünüyor",m?`Verb should go to the end: "${m[0]}…"`:"Verb position in clauses looks fine")}
