@@ -1,7 +1,7 @@
 (function(){
 const {rnd,shuf,cap}=window.U;
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
-const APP_VER="2026.12.16-26";
+const APP_VER="2026.12.16-27";
 const $s=s=>document.querySelector(s)||document.createElement("div");
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
@@ -87,7 +87,6 @@ const ic=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-w
 const MODS_ALL=["level","story","match","cloze","plan","vocab","sent","read","listen","dict","pron","write","speak","guide","settings"];
 const MODS_F=()=>["msg","coach","ai"].concat(MODS_ALL).filter(m=>(m!=="story"||hasStories())&&(!["ai","msg","coach"].includes(m)||hasAI()));
 /* ===== Gemini (sadece anahtarı giren cihazda) ===== */
-const hasAI=()=>!!gl("gemkey","");
 const LANGNAME={tr:"Türkisch",en:"Englisch",de:"Deutsch (einfach)",ar:"Arabisch",uk:"Ukrainisch",ru:"Russisch",fa:"Persisch",es:"Spanisch"};
 /* anahtarın erişebildiği modelleri Google'dan sor, en uygun "flash" modellerini sırala */
 async function gemModels(key,force){const c=gl("gemlist",null);if(!force&&c&&Date.now()-c.t<3*864e5&&c.m.length)return c.m;
@@ -95,7 +94,7 @@ async function gemModels(key,force){const c=gl("gemlist",null);if(!force&&c&&Dat
   const sc=n=>{const v=parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/)||[])[1]||0);return v*10+(/flash/.test(n)?5:0)-(/lite/.test(n)?3:0)-(/pro/.test(n)?4:0)-(/preview|exp/.test(n)?1:0)+(/latest/.test(n)?2:0)};
   const m=all.filter(x=>(x.supportedGenerationMethods||[]).includes("generateContent")).map(x=>String(x.name||"").replace(/^models\//,"")).filter(n=>/^gemini/.test(n)&&!/embed|image|tts|audio|live|vision|aqa|imagen|veo|learnlm|robotics|computer|thinking-exp|native/.test(n)).sort((a,b)=>sc(b)-sc(a));
   gs("gemlist",{t:Date.now(),m});return m}
-async function gem(prompt,opt={},retry){const key=gl("gemkey","");if(!key)throw{code:"nokey"};
+async function gemGoogle(prompt,opt={},retry){const key=gl("gemkey","");if(!key)throw{code:"nokey"};
   let found=[];try{found=(await gemModels(key,retry)).slice(0,5)}catch(e){if(e&&e.code==="key")throw e}
   const models=[...new Set([gl("gemmodel",""),...found,"gemini-flash-latest","gemini-2.5-flash","gemini-2.5-flash-lite"].filter(Boolean))].slice(0,7);let last=null,n404=0;
   for(const m of models){let r;const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),opt.timeout||35000);if(opt.signal)opt.signal.addEventListener("abort",()=>ac.abort());
@@ -112,10 +111,52 @@ async function gem(prompt,opt={},retry){const key=gl("gemkey","");if(!key)throw{
     if(m!==gl("gemmodel",""))gs("gemmodel",m);
     if(opt.json){const s=txt.replace(/^```(?:json)?\s*/i,"").replace(/```\s*$/,"").trim();try{return JSON.parse(s)}catch(e){const a=s.indexOf("{"),b=s.lastIndexOf("}");try{if(a>=0&&b>a)return JSON.parse(s.slice(a,b+1))}catch(e2){}last={code:"bad",detail:m+": JSON"};continue}}
     return txt}
-  if(!retry&&last&&last.code==="model"){localStorage.removeItem("dk_gemlist");return gem(prompt,opt,true)}
+  if(!retry&&last&&last.code==="model"){localStorage.removeItem("dk_gemlist");return gemGoogle(prompt,opt,true)}
   throw last||{code:"server"}}
+/* ===== çoklu yapay zekâ: Gemini → Groq → OpenRouter → OpenAI; biri olmazsa sıradakine geçer ===== */
+const PROV=[
+ {id:"gemini",n:"Google Gemini",key:"gemkey",free:true,link:"https://aistudio.google.com/apikey",ph:"AIza…"},
+ {id:"groq",n:"Groq (Llama, çok hızlı)",key:"key_groq",free:true,link:"https://console.groq.com/keys",ph:"gsk_…",base:"https://api.groq.com/openai/v1",json:true,
+  pref:[/^llama-3\.3-70b/,/gpt-oss-120b/,/llama-4-maverick/,/llama-4/,/qwen3?-.*32b/,/kimi/,/gpt-oss/,/70b/],def:["llama-3.3-70b-versatile","openai/gpt-oss-120b"]},
+ {id:"openrouter",n:"OpenRouter (ücretsiz modeller)",key:"key_openrouter",free:true,link:"https://openrouter.ai/keys",ph:"sk-or-…",base:"https://openrouter.ai/api/v1",json:false,freeOnly:true,
+  pref:[/llama-3\.3-70b/,/deepseek-chat/,/gemini.*flash/,/deepseek/,/qwen3?-.*(235|72|32)b/,/mistral-small/,/gpt-oss/,/gemma/,/./],def:["meta-llama/llama-3.3-70b-instruct:free","deepseek/deepseek-chat-v3-0324:free","mistralai/mistral-small-3.2-24b-instruct:free"]},
+ {id:"openai",n:"OpenAI (ChatGPT)",key:"key_openai",free:false,link:"https://platform.openai.com/api-keys",ph:"sk-…",base:"https://api.openai.com/v1",json:true,
+  pref:[/^gpt-5(\.\d+)?-mini$/,/^gpt-4\.1-mini$/,/^gpt-4o-mini$/,/^gpt-5(\.\d+)?$/,/^gpt-4o$/],def:["gpt-4o-mini","gpt-4.1-mini"]}];
+const provKeys=()=>PROV.filter(p=>gl(p.key,""));
+const hasAI=()=>provKeys().length>0;
+const aiNow=()=>{const p=PROV.find(x=>x.id===gl("lastprov","")&&gl(x.key,""))||provKeys()[0];return p?p.n+" · "+((p.id==="gemini"?gl("gemmodel",""):gl("m_"+p.id,""))||"otomatik"):""};
+function parseJ(txt){const s=String(txt).replace(/^```(?:json)?\s*/i,"").replace(/```\s*$/,"").trim();try{return JSON.parse(s)}catch(e){const a=s.indexOf("{"),b=s.lastIndexOf("}");try{if(a>=0&&b>a)return JSON.parse(s.slice(a,b+1))}catch(e2){}}return null}
+async function oaModels(p,key,force){const c=gl("ml_"+p.id,null);if(!force&&c&&Date.now()-c.t<3*864e5&&c.m.length)return c.m;
+  let r;try{r=await fetch(p.base+"/models",{headers:{Authorization:"Bearer "+key}})}catch(e){return p.def}
+  if(r.status===401)throw{code:"key",detail:p.id+": 401"};if(!r.ok)return p.def;
+  const d=await r.json().catch(()=>({}));let ids=(d.data||[]).map(x=>x.id).filter(Boolean);if(p.freeOnly)ids=ids.filter(i=>/:free$/.test(i));
+  ids=ids.filter(i=>!/whisper|tts|embed|image|dall|audio|realtime|moderation|transcribe|search|guard|vision|computer|codex|distil|nano/.test(i));
+  const rank=i=>{const k=p.pref.findIndex(re=>re.test(i));return k<0?99:k};const m=ids.filter(i=>rank(i)<99).sort((a,b)=>rank(a)-rank(b)).slice(0,6);
+  const out=m.length?m:p.def;gs("ml_"+p.id,{t:Date.now(),m:out});return out}
+async function oaCall(p,prompt,opt={}){const key=gl(p.key,"");if(!key)throw{code:"nokey"};
+  let found=p.def;try{found=await oaModels(p,key)}catch(e){if(e&&e.code==="key")throw e}
+  const models=[...new Set([gl("m_"+p.id,""),...found,...p.def].filter(Boolean))].slice(0,4);let last=null;
+  for(const m of models){const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),opt.timeout||40000);if(opt.signal)opt.signal.addEventListener("abort",()=>ac.abort());
+    const body={model:m,messages:[{role:"user",content:prompt}]};if(!(p.id==="openai"&&/^(gpt-5|o\d)/.test(m)))body.temperature=Math.min(1,opt.temp??.8);if(opt.json&&p.json)body.response_format={type:"json_object"};
+    const h={"Content-Type":"application/json",Authorization:"Bearer "+key};if(p.id==="openrouter"){h["HTTP-Referer"]=location.origin;h["X-Title"]="Dil Kocu"}
+    let r;try{r=await fetch(p.base+"/chat/completions",{method:"POST",signal:ac.signal,headers:h,body:JSON.stringify(body)})}
+    catch(e){clearTimeout(tm);if(opt.signal&&opt.signal.aborted)throw{code:"cancelled"};if(!navigator.onLine)throw{code:"offline"};last={code:ac.signal.aborted?"timeout":"net",detail:m};continue}
+    let d={};try{d=await r.json()}catch(e){}clearTimeout(tm);const msg=String((d.error&&(d.error.message||d.error))||"");
+    if(r.status===401||(r.status===403&&/key|auth|permission|credential/i.test(msg)))throw{code:"key",detail:p.id+": "+msg.slice(0,140)};
+    if(r.status===429||r.status===402){last={code:"quota",detail:m+": "+msg.slice(0,120)};continue}
+    if(!r.ok){last={code:r.status===404?"model":r.status===400?"bad":"server",detail:m+": "+r.status+" "+msg.slice(0,120)};if(m===gl("m_"+p.id,""))localStorage.removeItem("dk_m_"+p.id);continue}
+    const txt=String((((d.choices||[])[0]||{}).message||{}).content||"").replace(/<think>[\s\S]*?<\/think>/g,"").trim();
+    if(!txt){last={code:"empty",detail:m};continue}
+    gs("m_"+p.id,m);
+    if(opt.json){const j=parseJ(txt);if(j)return j;last={code:"bad",detail:m+": JSON"};continue}
+    return txt}
+  throw last||{code:"server"}}
+async function gem(prompt,opt={}){const ps=provKeys();if(!ps.length)throw{code:"nokey"};const pref=gl("lastprov","");ps.sort((a,b)=>(b.id===pref)-(a.id===pref));let last=null;const errs=[];
+  for(const p of ps){try{const r=p.id==="gemini"?await gemGoogle(prompt,opt):await oaCall(p,prompt,opt);if(pref!==p.id)gs("lastprov",p.id);return r}
+    catch(e){if(e&&(e.code==="cancelled"||e.code==="offline"))throw e;errs.push(p.n.split(" (")[0]+": "+gemErr(e)+(e&&e.detail?" ("+e.detail+")":""));last=e}}
+  throw Object.assign({},last||{code:"server"},{detail:errs.length>1?errs.join(" | "):(last&&last.detail)})}
 const gemErrD=e=>gemErr(e)+(e&&e.detail?" ("+e.detail+")":"");
-const gemErr=e=>({timeout:"Gemini çok geç cevap verdi (zaman aşımı). Tekrar dene.",net:"Gemini’ye ulaşılamadı. İnternetini kontrol edip tekrar dene.",nokey:"Önce Ayarlar'dan Gemini anahtarını gir.",key:"Gemini anahtarı geçersiz ya da yetkisiz. Ayarlar'dan kontrol et.",quota:"Gemini'nin ücretsiz kullanım sınırı doldu. Biraz bekle (genelde 1 dakika, günlük sınırda ertesi gün).",offline:"İnternet bağlantısı yok. Yapay zekâ bölümü internet ister.",cancelled:"Durduruldu.",model:"Gemini modeli bulunamadı.",empty:"Gemini boş cevap verdi, tekrar dene.",safety:"Gemini bu mesajı fazla buldu ve cevap vermedi 🙈 Biraz daha hafif yaz."}[e&&e.code]||"Gemini şu an yanıt veremedi, tekrar dene.");
+const gemErr=e=>({timeout:"Yapay zekâ çok geç cevap verdi (zaman aşımı). Tekrar dene.",net:"Yapay zekâ sunucusuna ulaşılamadı. İnternetini kontrol edip tekrar dene.",nokey:"Önce Ayarlar'dan bir yapay zekâ anahtarı gir.",key:"Anahtar geçersiz ya da yetkisiz. Ayarlar'dan kontrol et.",quota:"Ücretsiz kullanım sınırı doldu. Biraz bekle (genelde 1 dakika, günlük sınırda ertesi gün).",offline:"İnternet bağlantısı yok. Yapay zekâ bölümü internet ister.",cancelled:"Durduruldu.",model:"Model bulunamadı.",empty:"Yapay zekâ boş cevap verdi, tekrar dene.",safety:"Yapay zekâ bu mesajı fazla buldu ve cevap vermedi 🙈 Biraz daha hafif yaz."}[e&&e.code]||"Yapay zekâ şu an yanıt veremedi, tekrar dene.");
 
 /* ===== kabuk ===== */
 function shell(){
@@ -312,7 +353,7 @@ Antworte NUR mit JSON: {"title":"...","items":[{"q":"...","options":["..","..","
       <textarea id="aiWx" rows="9" style="margin-top:10px" placeholder="Almanca metnini yaz…">${esc(ld("aiWtxt",""))}</textarea><div class="row" style="margin-top:10px"><button class="b pri" id="aiWg">Düzelt ve puanla</button><span class="small mut" id="aiWs"></span></div></div><div class="card" id="aiWo" hidden><div class="text" id="aiWr" style="background:none;padding:0"></div></div>`;
     $("#aiWx").oninput=()=>sv("aiWtxt",$("#aiWx").value);
     $s("#aiWg").onclick=async()=>{const x=$("#aiWx").value.trim();if((x.match(/\S+/g)||[]).length<8){$s("#aiWs").textContent=t("writeMore");return}
-      const task=P.W.find(w=>w.t===$("#aiWt").value);$s("#aiWo").hidden=false;$s("#aiWr").textContent="Gemini metnini okuyor…";$s("#aiWg").disabled=true;
+      const task=P.W.find(w=>w.t===$("#aiWt").value);$s("#aiWo").hidden=false;$s("#aiWr").textContent="Yapay zekâ metnini okuyor…";$s("#aiWg").disabled=true;
       try{const r=await gem(`Du bist erfahrene/r Goethe/telc-Prüfer/in. Bewerte und korrigiere diesen Text (Zielniveau ${lvl}). Erklärungssprache: ${EXL}.
 Texttyp: ${$("#aiWt").value}${task?`\nAufgabe: ${task.task}\nInhaltspunkte: ${task.pts.join(" | ")}`:""}${$("#aiWk").value.trim()?`\nZusatz: ${$("#aiWk").value.trim()}`:""}
 TEXT:
@@ -612,26 +653,29 @@ VIEWS.settings=el=>{
   <h3 style="margin-top:0">${t("uiLang")}</h3><div class="seg" id="sU">${UI_LANGS.map(([c,f,n])=>`<button data-v="${c}">${f} ${n}</button>`).join("")}</div>
   <h3>${t("examDate")}</h3><input type="date" id="sD" value="${esc(SET.examDate||"")}" style="max-width:220px">
   <h3>${t("dailyGoal")}</h3><div class="seg" id="sG">${[15,30,45,60].map(n=>`<button data-v="${n}">${n}</button>`).join("")}</div>
-  <h3>🤖 Yapay zekâ (Gemini)</h3><p class="small mut" style="margin-top:0">Anahtar sadece bu cihazda saklanır, kimseyle paylaşılmaz. Ücretsiz anahtar: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> → "Create API key" → kopyala, buraya yapıştır.</p>
-  <div class="row"><input type="password" id="gK" placeholder="AIza…" value="${hasAI()?"••••••••••••":""}" style="flex:1 1 220px" autocomplete="off"><button class="b pri" id="gS">Kaydet ve test et</button>${hasAI()?`<button class="b" id="gD">Sil</button>`:""}</div><div class="row" style="margin-top:6px"><button class="b sm" id="gT">🔍 Tanı (sorunu bul)</button><span class="small mut">Sürüm: ${APP_VER}</span></div><pre id="gTo" class="small" style="white-space:pre-wrap;background:var(--soft);border-radius:10px;padding:10px;margin:6px 0 0" hidden></pre><p class="small" id="gI" style="margin:6px 0 0">${hasAI()?"✓ Anahtar kayıtlı · Model: "+esc(gl("gemmodel","otomatik")):""}</p>
+  <h3>🤖 Yapay zekâ</h3><p class="small mut" style="margin-top:0">İstediğin kadar yapay zekâ ekle. Biri hata verirse ya da sınırı dolarsa uygulama otomatik olarak sıradakine geçer. Anahtarlar sadece bu cihazda saklanır.</p>
+  ${PROV.map(p=>`<div class="prov"><div class="row between"><b>${p.n}</b><span class="pill" style="${p.free?"color:var(--ok)":""}">${p.free?"ücretsiz":"ücretli"}</span></div><div class="row" style="margin-top:6px"><input type="password" data-k="${p.id}" placeholder="${p.ph}" value="${gl(p.key,"")?"••••••••••••":""}" style="flex:1 1 200px" autocomplete="off"><button class="b pri sm" data-s="${p.id}">Kaydet ve test et</button>${gl(p.key,"")?`<button class="b sm" data-d="${p.id}">Sil</button>`:""}</div><div class="small" style="margin-top:4px"><a href="${p.link}" target="_blank" rel="noopener">🔑 Anahtar al</a> · <span data-i="${p.id}">${gl(p.key,"")?"✓ kayıtlı":"anahtar yok"}</span></div></div>`).join("")}
+  <div class="row" style="margin-top:8px"><button class="b sm" id="gT">🔍 Tanı (hepsini test et)</button><span class="small mut">Sürüm: ${APP_VER}${hasAI()?" · Şu an: "+esc(aiNow()):""}</span></div><pre id="gTo" class="small" style="white-space:pre-wrap;background:var(--soft);border-radius:10px;padding:10px;margin:6px 0 0" hidden></pre>
   ${hasAI()?`<div class="row" style="margin-top:10px"><button class="b" id="gN">🔔 Bildirimlere izin ver</button><span class="small mut" id="gNi">${window.Notification?({granted:"✓ Açık",denied:"Kapalı (telefon ayarlarından aç)"}[Notification.permission]||""):"Bu cihaz bildirim desteklemiyor"}</span></div><p class="small mut">Lena, Max ve koç raporu uygulama açıkken bildirim olarak gelir. iPhone'da önce uygulamayı ana ekrana eklemelisin.</p>`:""}
   <h3>🔊 ${t("voiceTest")}</h3><div class="row"><button class="b" id="sV">▶ ${t("voiceTest")}</button><span class="small mut" id="sVi"></span></div><p class="small mut">${t("voiceHelp")}</p>
   <h3>${t("install")}</h3><p class="small mut">${t("installHint")}</p>${shareRow()}
   <h3>${t("settingsData")}</h3><p class="small mut">${t("offlineOk")}</p><div class="row"><button class="b" id="sE">⬇ ${t("export")}</button><label class="b">⬆ ${t("import")}<input type="file" id="sI" accept=".json,application/json" hidden></label></div></div>`;
   seg($("#sL"),SET.lang,v=>{SET.lang=v;gs("settings",SET);reloadLang();shell();route()});seg($("#sU"),SET.ui,v=>{SET.ui=v;gs("settings",SET);reloadLang();shell();route()});seg($("#sG"),String(SET.goal),v=>{SET.goal=+v;gs("settings",SET);route()});
   bindShare();
-  $("#gS").onclick=async()=>{const v=$("#gK").value.trim();if(v&&!/^•+$/.test(v))gs("gemkey",v);if(!hasAI()){$s("#gI").textContent="Önce anahtarı yapıştır.";return}
-    $("#gI").textContent="Test ediliyor…";try{const r=await gem("Antworte nur mit: Hallo!",{temp:0});$("#gI").textContent="✓ Çalışıyor ("+gl("gemmodel","")+"): "+r.trim().slice(0,40);shell()}catch(e){$("#gI").textContent="⚠ "+gemErrD(e)}};
-  $("#gT").onclick=async()=>{const o=$("#gTo");o.hidden=false;const L=[];const w=x=>{L.push(x);o.textContent=L.join("\n")};const v=$("#gK").value.trim();if(v&&!/^•+$/.test(v))gs("gemkey",v);const key=gl("gemkey","");
-    w("Sürüm: "+APP_VER+" · çevrimiçi: "+navigator.onLine);if(!key){w("❌ Anahtar yok");return}w("Anahtar: "+key.slice(0,6)+"…"+key.slice(-4)+" ("+key.length+" karakter)"+(/\s/.test(key)?" ⚠ boşluk var":""));
-    try{const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200",{headers:{"x-goog-api-key":key}});const d=await r.json().catch(()=>({}));w("Model listesi: HTTP "+r.status+(d.error?" · "+d.error.message:""));
-      const ms=(d.models||[]).filter(x=>(x.supportedGenerationMethods||[]).includes("generateContent")).map(x=>x.name.replace("models/",""));w("Kullanılabilir: "+ms.length+" model → "+ms.filter(n=>/flash/.test(n)).slice(0,8).join(", "));
-      localStorage.removeItem("dk_gemlist");localStorage.removeItem("dk_gemmodel");const cand=(await gemModels(key,true)).slice(0,4);w("Denenecek: "+cand.join(", "));
-      for(const m of cand){try{const r2=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`,{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":key},body:JSON.stringify({contents:[{role:"user",parts:[{text:"Sag nur: Hallo"}]}]})});const d2=await r2.json().catch(()=>({}));
-        const tx=(((d2.candidates||[])[0]||{}).content||{}).parts?.map(p=>p.text||"").join("")||"";w((r2.ok&&tx?"✅ ":"❌ ")+m+": HTTP "+r2.status+(tx?" · "+tx.trim().slice(0,30):"")+(d2.error?" · "+d2.error.message.slice(0,160):""));if(r2.ok&&tx){gs("gemmodel",m);w("→ Bu model kaydedildi, artık çalışmalı.");break}}catch(e){w("❌ "+m+": bağlantı hatası "+(e.message||e))}}}
-    catch(e){w("❌ Google'a bağlanılamadı: "+(e.message||e))}};
+  const testProv=async(p,out)=>{try{const r=p.id==="gemini"?await gemGoogle("Antworte nur mit: Hallo!",{temp:0}):await oaCall(p,"Antworte nur mit: Hallo!",{temp:0});gs("lastprov",p.id);out("✅ Çalışıyor ("+(p.id==="gemini"?gl("gemmodel",""):gl("m_"+p.id,""))+"): "+String(r).trim().slice(0,30));return true}catch(e){out("❌ "+gemErrD(e));return false}};
+  const saveKeys=()=>PROV.forEach(p=>{const v=(el.querySelector(`[data-k="${p.id}"]`)||{}).value;if(v&&v.trim()&&!/^•+$/.test(v.trim()))gs(p.key,v.replace(/\s+/g,""))});
+  el.querySelectorAll("[data-s]").forEach(b=>b.onclick=async()=>{const p=PROV.find(x=>x.id===b.dataset.s),info=el.querySelector(`[data-i="${p.id}"]`);saveKeys();if(!gl(p.key,"")){info.textContent="Önce anahtarı yapıştır.";return}
+    b.disabled=true;info.textContent="Test ediliyor…";const ok=await testProv(p,x=>info.textContent=x);b.disabled=false;if(ok)shell()});
+  el.querySelectorAll("[data-d]").forEach(b=>b.onclick=()=>{const p=PROV.find(x=>x.id===b.dataset.d);["dk_"+p.key,"dk_m_"+p.id,"dk_ml_"+p.id].concat(p.id==="gemini"?["dk_gemmodel","dk_gemlist"]:[]).forEach(k=>localStorage.removeItem(k));shell();route()});
+  $("#gT").onclick=async()=>{const o=$("#gTo");o.hidden=false;const L=[];const w=x=>{L.push(x);o.textContent=L.join("\n")};saveKeys();
+    w("Sürüm: "+APP_VER+" · çevrimiçi: "+navigator.onLine);const ps=provKeys();if(!ps.length){w("❌ Hiç anahtar girilmemiş.");return}
+    for(const p of ps){const key=gl(p.key,"");w("\n— "+p.n+" — anahtar "+key.slice(0,5)+"…"+key.slice(-4)+" ("+key.length+" karakter)");
+      if(p.id==="gemini"){try{const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200",{headers:{"x-goog-api-key":key}});const d=await r.json().catch(()=>({}));const ms=(d.models||[]).filter(x=>(x.supportedGenerationMethods||[]).includes("generateContent")).map(x=>x.name.replace("models/",""));w("Model listesi: HTTP "+r.status+(d.error?" · "+String(d.error.message).slice(0,160):" · "+ms.length+" model ("+ms.filter(n=>/flash/.test(n)).slice(0,4).join(", ")+")"))}catch(e){w("Model listesi: bağlantı hatası "+(e.message||e))}
+        ["dk_gemmodel","dk_gemlist"].forEach(k=>localStorage.removeItem(k))}
+      else{["dk_m_"+p.id,"dk_ml_"+p.id].forEach(k=>localStorage.removeItem(k));try{const ms=await oaModels(p,key,true);w("Seçilen modeller: "+ms.slice(0,3).join(", "))}catch(e){w("Model listesi: "+gemErrD(e))}}
+      await testProv(p,w)}
+    w("\nŞu an kullanılan: "+aiNow());shell()};
   const gN=$("#gN");if(gN)gN.onclick=async()=>{if(!window.Notification){return}const r=await Notification.requestPermission();$("#gNi").textContent=r==="granted"?"✓ Açık":"Kapalı"};
-  const gD=$("#gD");if(gD)gD.onclick=()=>{localStorage.removeItem("dk_gemkey");localStorage.removeItem("dk_gemmodel");shell();route()};
   $("#sD").onchange=e=>{SET.examDate=e.target.value;gs("settings",SET);toast("✓")};
   $("#sV").onclick=()=>{const txt=SET.lang==="de"?"Hallo! Das ist ein Test. Hörst du mich?":"Hello! This is a test. Can you hear me?";const af=window.AUDIO&&window.AUDIO[SET.lang]&&window.AUDIO[SET.lang].has(ahash(txt));loadV();const v=findVoice();$("#sVi").textContent=af?"✓ 🎧 MP3":v?`✓ ${v.name} (${v.lang})`:`⚠ ${t("voiceMissing")} (${voices.length})`;speak(txt)};
   $("#sE").onclick=()=>{const o={};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k.startsWith("dk_"))o[k]=localStorage.getItem(k)}const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(o)],{type:"application/json"}));a.download="dil-kocu-yedek-"+today()+".json";document.body.appendChild(a);a.click();a.remove()};
