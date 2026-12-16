@@ -1,6 +1,7 @@
 (function(){
 const {rnd,shuf,cap}=window.U;
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const APP_VER="2026.12.16-26";
 const $s=s=>document.querySelector(s)||document.createElement("div");
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
@@ -612,7 +613,7 @@ VIEWS.settings=el=>{
   <h3>${t("examDate")}</h3><input type="date" id="sD" value="${esc(SET.examDate||"")}" style="max-width:220px">
   <h3>${t("dailyGoal")}</h3><div class="seg" id="sG">${[15,30,45,60].map(n=>`<button data-v="${n}">${n}</button>`).join("")}</div>
   <h3>🤖 Yapay zekâ (Gemini)</h3><p class="small mut" style="margin-top:0">Anahtar sadece bu cihazda saklanır, kimseyle paylaşılmaz. Ücretsiz anahtar: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> → "Create API key" → kopyala, buraya yapıştır.</p>
-  <div class="row"><input type="password" id="gK" placeholder="AIza…" value="${hasAI()?"••••••••••••":""}" style="flex:1 1 220px" autocomplete="off"><button class="b pri" id="gS">Kaydet ve test et</button>${hasAI()?`<button class="b" id="gD">Sil</button>`:""}</div><p class="small" id="gI" style="margin:6px 0 0">${hasAI()?"✓ Anahtar kayıtlı · Model: "+esc(gl("gemmodel","otomatik")):""}</p>
+  <div class="row"><input type="password" id="gK" placeholder="AIza…" value="${hasAI()?"••••••••••••":""}" style="flex:1 1 220px" autocomplete="off"><button class="b pri" id="gS">Kaydet ve test et</button>${hasAI()?`<button class="b" id="gD">Sil</button>`:""}</div><div class="row" style="margin-top:6px"><button class="b sm" id="gT">🔍 Tanı (sorunu bul)</button><span class="small mut">Sürüm: ${APP_VER}</span></div><pre id="gTo" class="small" style="white-space:pre-wrap;background:var(--soft);border-radius:10px;padding:10px;margin:6px 0 0" hidden></pre><p class="small" id="gI" style="margin:6px 0 0">${hasAI()?"✓ Anahtar kayıtlı · Model: "+esc(gl("gemmodel","otomatik")):""}</p>
   ${hasAI()?`<div class="row" style="margin-top:10px"><button class="b" id="gN">🔔 Bildirimlere izin ver</button><span class="small mut" id="gNi">${window.Notification?({granted:"✓ Açık",denied:"Kapalı (telefon ayarlarından aç)"}[Notification.permission]||""):"Bu cihaz bildirim desteklemiyor"}</span></div><p class="small mut">Lena, Max ve koç raporu uygulama açıkken bildirim olarak gelir. iPhone'da önce uygulamayı ana ekrana eklemelisin.</p>`:""}
   <h3>🔊 ${t("voiceTest")}</h3><div class="row"><button class="b" id="sV">▶ ${t("voiceTest")}</button><span class="small mut" id="sVi"></span></div><p class="small mut">${t("voiceHelp")}</p>
   <h3>${t("install")}</h3><p class="small mut">${t("installHint")}</p>${shareRow()}
@@ -621,6 +622,14 @@ VIEWS.settings=el=>{
   bindShare();
   $("#gS").onclick=async()=>{const v=$("#gK").value.trim();if(v&&!/^•+$/.test(v))gs("gemkey",v);if(!hasAI()){$s("#gI").textContent="Önce anahtarı yapıştır.";return}
     $("#gI").textContent="Test ediliyor…";try{const r=await gem("Antworte nur mit: Hallo!",{temp:0});$("#gI").textContent="✓ Çalışıyor ("+gl("gemmodel","")+"): "+r.trim().slice(0,40);shell()}catch(e){$("#gI").textContent="⚠ "+gemErrD(e)}};
+  $("#gT").onclick=async()=>{const o=$("#gTo");o.hidden=false;const L=[];const w=x=>{L.push(x);o.textContent=L.join("\n")};const v=$("#gK").value.trim();if(v&&!/^•+$/.test(v))gs("gemkey",v);const key=gl("gemkey","");
+    w("Sürüm: "+APP_VER+" · çevrimiçi: "+navigator.onLine);if(!key){w("❌ Anahtar yok");return}w("Anahtar: "+key.slice(0,6)+"…"+key.slice(-4)+" ("+key.length+" karakter)"+(/\s/.test(key)?" ⚠ boşluk var":""));
+    try{const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200",{headers:{"x-goog-api-key":key}});const d=await r.json().catch(()=>({}));w("Model listesi: HTTP "+r.status+(d.error?" · "+d.error.message:""));
+      const ms=(d.models||[]).filter(x=>(x.supportedGenerationMethods||[]).includes("generateContent")).map(x=>x.name.replace("models/",""));w("Kullanılabilir: "+ms.length+" model → "+ms.filter(n=>/flash/.test(n)).slice(0,8).join(", "));
+      localStorage.removeItem("dk_gemlist");localStorage.removeItem("dk_gemmodel");const cand=(await gemModels(key,true)).slice(0,4);w("Denenecek: "+cand.join(", "));
+      for(const m of cand){try{const r2=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`,{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":key},body:JSON.stringify({contents:[{role:"user",parts:[{text:"Sag nur: Hallo"}]}]})});const d2=await r2.json().catch(()=>({}));
+        const tx=(((d2.candidates||[])[0]||{}).content||{}).parts?.map(p=>p.text||"").join("")||"";w((r2.ok&&tx?"✅ ":"❌ ")+m+": HTTP "+r2.status+(tx?" · "+tx.trim().slice(0,30):"")+(d2.error?" · "+d2.error.message.slice(0,160):""));if(r2.ok&&tx){gs("gemmodel",m);w("→ Bu model kaydedildi, artık çalışmalı.");break}}catch(e){w("❌ "+m+": bağlantı hatası "+(e.message||e))}}}
+    catch(e){w("❌ Google'a bağlanılamadı: "+(e.message||e))}};
   const gN=$("#gN");if(gN)gN.onclick=async()=>{if(!window.Notification){return}const r=await Notification.requestPermission();$("#gNi").textContent=r==="granted"?"✓ Açık":"Kapalı"};
   const gD=$("#gD");if(gD)gD.onclick=()=>{localStorage.removeItem("dk_gemkey");localStorage.removeItem("dk_gemmodel");shell();route()};
   $("#sD").onchange=e=>{SET.examDate=e.target.value;gs("settings",SET);toast("✓")};
