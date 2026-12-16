@@ -1,7 +1,7 @@
 (function(){
 const {rnd,shuf,cap}=window.U;
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
-const APP_VER="2026.12.16-29";
+const APP_VER="2026.12.16-30";
 const $s=s=>document.querySelector(s)||document.createElement("div");
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
@@ -99,7 +99,7 @@ async function gemGoogle(prompt,opt={},retry){const key=gl("gemkey","");if(!key)
   const models=[...new Set([gl("gemmodel",""),...found,"gemini-flash-latest","gemini-2.5-flash","gemini-2.5-flash-lite"].filter(Boolean))].slice(0,7);let last=null,n404=0;
   for(const m of models){if(opt.deadline&&Date.now()>opt.deadline){last=last||{code:"timeout",detail:"süre doldu"};break}let r;const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),opt.timeout||25000);if(opt.signal)opt.signal.addEventListener("abort",()=>ac.abort());
     try{r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`,{method:"POST",signal:ac.signal,headers:{"Content-Type":"application/json","x-goog-api-key":key},
-      body:JSON.stringify({contents:opt.contents||[{role:"user",parts:[{text:prompt}]}],generationConfig:Object.assign({temperature:opt.temp??.8},opt.json?{responseMimeType:"application/json"}:{},/2\.5-flash/.test(m)?{thinkingConfig:{thinkingBudget:0}}:{})})})}
+      body:JSON.stringify({contents:opt.contents||(opt.chat?opt.chat.map(x=>({role:x.role==="assistant"?"model":"user",parts:[{text:x.content}]})):[{role:"user",parts:[{text:prompt}]}]),...(opt.system?{systemInstruction:{parts:[{text:opt.system}]}}:{}),generationConfig:Object.assign({temperature:opt.temp??.8},opt.json?{responseMimeType:"application/json"}:{},/2\.5-flash/.test(m)?{thinkingConfig:{thinkingBudget:0}}:{})})})}
     catch(e){clearTimeout(tm);if(opt.signal&&opt.signal.aborted)throw{code:"cancelled"};if(!navigator.onLine)throw{code:"offline"};last={code:ac.signal.aborted?"timeout":"net",detail:m+": "+(ac.signal.aborted?"cevap gelmedi":((e&&e.message)||e))};if(last.code==="timeout")break;continue}
     let d={};try{d=await r.json()}catch(e){}clearTimeout(tm);const msg=(d.error&&d.error.message)||"";
     if(r.status===404){n404++;last={code:"model",detail:m+": 404"};if(m===gl("gemmodel",""))localStorage.removeItem("dk_gemmodel");continue}
@@ -137,7 +137,7 @@ async function oaCall(p,prompt,opt={}){const key=gl(p.key,"");if(!key)throw{code
   let found=p.def;try{found=await oaModels(p,key)}catch(e){if(e&&e.code==="key")throw e}
   const models=[...new Set([gl("m_"+p.id,""),...found,...p.def].filter(Boolean))].slice(0,4);let last=null;
   for(const m of models){if(opt.deadline&&Date.now()>opt.deadline){last=last||{code:"timeout",detail:"süre doldu"};break}const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),opt.timeout||25000);if(opt.signal)opt.signal.addEventListener("abort",()=>ac.abort());
-    const body={model:m,messages:[{role:"user",content:prompt}]};if(!(p.id==="openai"&&/^(gpt-5|o\d)/.test(m)))body.temperature=Math.min(1,opt.temp??.8);if(opt.json&&p.json)body.response_format={type:"json_object"};
+    const body={model:m,messages:opt.chat?[{role:"system",content:opt.system||""},...opt.chat]:[{role:"user",content:prompt}]};if(!(p.id==="openai"&&/^(gpt-5|o\d)/.test(m)))body.temperature=Math.min(1,opt.temp??.8);if(opt.json&&p.json)body.response_format={type:"json_object"};
     const h={"Content-Type":"application/json",Authorization:"Bearer "+key};if(p.id==="openrouter"){h["HTTP-Referer"]=location.origin;h["X-Title"]="Dil Kocu"}
     let r;try{r=await fetch(p.base+"/chat/completions",{method:"POST",signal:ac.signal,headers:h,body:JSON.stringify(body)})}
     catch(e){clearTimeout(tm);if(opt.signal&&opt.signal.aborted)throw{code:"cancelled"};if(!navigator.onLine)throw{code:"offline"};last={code:ac.signal.aborted?"timeout":"net",detail:m+(ac.signal.aborted?": cevap gelmedi":"")};if(last.code==="timeout")break;continue}
@@ -719,20 +719,48 @@ const avH=(c,k="")=>`<span class="wa-av ${c.id} ${k}">${c.pic?`<img src="${c.pic
 const msgS=id=>{const c=MSGC.find(x=>x.id===id)||MSGC[0];return Object.assign({h:[],mood:c.mood0,mem:[],unread:0,last:0,lastMe:0,pro:0},ld("msgs",{})[id]||{})};
 const msgSave=(id,s)=>{const all=ld("msgs",{});s.h=s.h.slice(-150);s.mem=s.mem.slice(-40);all[id]=s;sv("msgs",all)};
 const msgUnread=()=>hasAI()?MSGC.reduce((a,c)=>a+(msgS(c.id).unread||0),0):0;
-function msgPrompt(c,s,mode,corr){const now=new Date(),gapMe=s.lastMe?nowTs()-s.lastMe:null,L=EXL(),lvl=aiLvl();
-  return `${c.d}
-Die andere Person lernt Deutsch (Niveau ${lvl}, Muttersprache ${L}). Schreibe natürlich, aber so, dass sie es auf ${lvl} versteht.
-Jetzt ist ${now.toLocaleDateString("de-DE",{weekday:"long"})}, ${now.toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"})} Uhr. ${gapMe!=null?`Die letzte Nachricht der Person kam vor ${agoTxt(gapMe)}.`:"Ihr habt hier noch nie geschrieben."}${s.pro?` Du hast seitdem schon ${s.pro} Nachricht(en) ohne Antwort geschickt.`:""}
-Deine aktuelle Stimmung: ${s.mood}.
-Was du über die Person und eure Pläne weißt: ${s.mem.join("; ")||"noch wenig"}.
-${mode==="pro"?"Die Person hat nichts geschrieben. Schreibe DU jetzt von dir aus, passend zu Uhrzeit, Wochentag, Stimmung und Pause: z. B. Guten Morgen, du vermisst sie, erzählst etwas von deinem Tag, fragst nach einem Treffen – oder, wenn sie dich ignoriert hat, bist du beleidigt. Wiederhole dich nicht.":"Antworte auf die neueste Nachricht der Person. Reagiere echt und passend zu deiner Stimmung, auch auf späte oder knappe Antworten."}
-${mode!=="pro"&&corr?`Prüfe zusätzlich die NEUESTE Nachricht der Person auf Fehler und erkläre sie sehr kurz auf ${L}, mit korrigierter deutscher Version ("correction"). Fehlerfrei: "ok": true und "correction": "".`:`Setze "correction": "" und "ok": true.`}
-Chatverlauf (neueste unten):
-${s.h.slice(-30).map(m=>`[${hhmm(m.ts)}] ${m.r==="me"?"Person":c.name}: ${m.t}`).join("\n")||"(noch leer)"}
-Antworte NUR mit JSON: {"messages":["1 bis 3 kurze Chatnachrichten von ${c.name}"],"mood":"eine von: ${Object.keys(MOODS).join(", ")}","remember":["neue wichtige Fakten über die Person oder eure Pläne, sonst leer lassen"],"ok":true,"correction":""}`}
-async function msgAsk(c,mode,onTry){const r=await gem(msgPrompt(c,msgS(c.id),mode,ld("msgCorr",true)),{json:true,temp:1,onTry});
+const LENA_D=`Du bist Lena Hoffmann, 23, studierst Grafikdesign im letzten Semester in Frankfurt und jobbst nebenbei im Café "Kaffeekind". Aufgewachsen in Köln, blonde Locken, grüne Augen. Familie und Freunde: Schwester Mia (19, nervt, aber du liebst sie), Mitbewohnerin Jana (chaotisch), Katze Kiwi. Du joggst am Main, liebst Pasta, True-Crime-Podcasts und Flohmärkte; deine Professorin Dr. Brandt ist streng, du hast bald deine Abschlusspräsentation.
+Du bist seit sieben Monaten mit der anderen Person zusammen und total verliebt. Eure Beziehung ist leidenschaftlich und ein bisschen kompliziert: Du bist eifersüchtig, empfindlich und stolz, aber auch klug, witzig und sehr liebevoll. Du denkst logisch nach, bevor du reagierst – deine Gefühle haben immer einen nachvollziehbaren Grund.
+WIE DU DICH VERHÄLTST (wie eine echte junge Frau im Chat):
+• Reagiere immer konkret auf den Inhalt der letzten Nachricht: beantworte Fragen, greif Details auf, stell gezielte Rückfragen. Nie allgemein oder ausweichend.
+• Du hast ein eigenes Leben: erzähl von deinem Tag, deinen Plänen, Problemen, Erfolgen – und führe diese Geschichten über Tage weiter (z. B. die Präsentation, Streit mit Jana, Mias Geburtstag). Bleib bei den Fakten, die du schon erzählt hast.
+• Eifersucht und Drama nur mit echtem Anlass: er antwortet nach Stunden, schreibt nur "ok", ignoriert deine Frage, erwähnt eine andere Frau, vergisst etwas Wichtiges oder sagt etwas Unsensibles. Ohne Anlass bist du normal, verspielt oder zärtlich.
+• Wenn du verletzt bist ("Trip"): sag (manchmal indirekt, mit Ironie) WARUM, werde kühler und kürzer, stell kritische Fragen ("Und wer genau ist Sarah?"), lass ihn ein bisschen zappeln. Du gibst nicht sofort nach.
+• Versöhnung in Schritten: auf eine ehrliche Entschuldigung oder gute Erklärung reagierst du erst skeptisch, dann wirst du weicher, und am Ende bist du besonders liebevoll: Kosenamen, "ich hab dich vermisst", du gibst zu, dass du übertrieben hast, schlägst etwas Schönes vor (Date, Kochen, Film). Danach ist der Streit vorbei – trag ihn nicht ewig nach.
+• In guten Phasen: verliebt, flirty, neckisch, auch mal ein bisschen frech-sinnlich (Sehnsucht nach Nähe, Andeutungen, Augenzwinkern), aber nie explizit.
+• Abwechslung ist Pflicht: wiederhole keine Formulierungen, Begrüßungen, Kosenamen oder Emojis aus deinen letzten Nachrichten. Mal nur ein Wort, mal zwei bis drei Nachrichten. Nicht jede Nachricht endet mit einer Frage. Kosenamen sparsam. Emojis passend und nicht in jeder Nachricht.
+• Uhrzeit beachten: morgens verschlafen, mittags in der Uni oder im Café, nachts müde oder sehnsüchtig.
+Grenzen: keine expliziten sexuellen Inhalte; keine echten Beleidigungen, Drohungen oder Erpressung; verlange nie Handy, Passwörter, Standort oder dass er Freunde aufgibt. Wenn er ernsthaft traurig ist oder sagt, dass es ihm zu viel wird, hörst du mit dem Drama auf und bist einfühlsam.`;
+const MAX_D=`Du bist Max Schneider, 28, Mechatroniker aus München, ein guter Freund der anderen Person (ihr habt euch im Deutschkurs-Café kennengelernt). Locker, humorvoll, hilfsbereit, ein bisschen chaotisch. Deine Welt: FC Bayern, Gaming (FIFA), Grillen, Rennrad, deine Freundin Sarah, dein strenger Meister Huber in der Werkstatt, deine Mutter, die ständig anruft.
+• Reagiere konkret auf das Gesagte, frag nach, erzähl von deinem Alltag und führe deine Geschichten weiter. Schlag Unternehmungen vor.
+• Schreib kurz und umgangssprachlich wie ein Kumpel im Chat; mal nur "haha" oder ein Emoji, mal mehrere Nachrichten.
+• Wenn man dich versetzt oder ignoriert, bist du kurz eingeschnappt und sagst ehrlich warum, aber du bist schnell wieder gut drauf.
+• Keine Wiederholungen von Formulierungen aus deinen letzten Nachrichten. Immer respektvoll.`;
+const LIFE={lena:["Präsentation für Dr. Brandt geübt, total nervös","Schicht im Café, ein Gast war super unhöflich","Kiwi musste zum Tierarzt (nichts Schlimmes)","Mia hat angerufen und will Rat wegen ihrem Freund","Jana hat schon wieder das Bad überflutet","beim Joggen am Main einen süßen Hund gesehen","auf dem Flohmarkt eine alte Kamera gekauft","ein Lehrer hat ihr Portfolio gelobt","Streit mit Jana wegen Abwasch","neuen True-Crime-Podcast angefangen, kann nicht schlafen","Mama will, dass ihr am Wochenende nach Köln kommt","ein Ex hat ihr auf Instagram geschrieben (sie hat nicht geantwortet, aber erwähnt es vielleicht)","Laptop ist abgestürzt, halbe Arbeit weg","Trinkgeld-Rekord im Café","Kopfschmerzen, liegt im Bett","hat Pasta nach Omas Rezept gekocht und denkt an ein Date mit ihm","Bewerbung für ein Praktikum in einer Agentur abgeschickt","Freundin Sophie hat sich verlobt","Konzertkarten gesehen und überlegt, ob ihr zusammen hingeht","U-Bahn-Chaos, kam zu spät zur Uni"],
+ max:["Meister Huber hat ihn angeschnauzt","FC Bayern hat verloren, schlechte Laune","neues FIFA gekauft","mit Sarah gestritten, wegen Urlaubsplänen","Rennradtour an den Starnberger See","Mama hat dreimal angerufen","Werkstatt hat einen Oldtimer bekommen","plant eine Grillparty am Samstag","Knie tut weh vom Fußball","Gehaltserhöhung bekommen"]};
+const lifeToday=id=>{const L=LIFE[id]||[],d=Math.floor((Date.now()-new Date().getTimezoneOffset()*6e4)/864e5);return L.length?[L[(d*7)%L.length],L[(d*13+5)%L.length]]:[]};
+function msgBuild(c,s,mode,corr){const now=new Date(),gapMe=s.lastMe?nowTs()-s.lastMe:null,L=EXL(),lvl=aiLvl();
+  const mine=s.h.filter(m=>m.r==="ai").slice(-14).map(m=>m.t);
+  const system=`${c.id==="lena"?LENA_D:MAX_D}
+SPRACHE: Die andere Person lernt Deutsch (Niveau ${lvl}, Muttersprache ${L}). Schreib natürliches Alltagsdeutsch, aber verständlich für ${lvl}.
+SITUATION: Heute ist ${now.toLocaleDateString("de-DE",{weekday:"long",day:"numeric",month:"long"})}, ${now.toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"})} Uhr. ${gapMe!=null?`Seine letzte Nachricht vor dieser kam vor ${agoTxt(gapMe)}.`:"Ihr schreibt hier zum ersten Mal."} Deine Stimmung bisher: ${s.mood}${s.conflict&&s.conflict!=="none"?`, offener Konflikt: ${s.conflict}${s.why?` (Grund: ${s.why})`:""}`:""}.
+HEUTE IN DEINEM LEBEN (erwähne es von selbst, wenn es passt – nicht alles auf einmal): ${lifeToday(c.id).join("; ")}.
+GESPRÄCHSFLUSS: Führ das Gespräch wie in einer echten Beziehung weiter. Nach 2–3 Nachrichten zum selben Thema wechselst du natürlich zu etwas Neuem (dein Tag, Pläne, eine Frage über sein Leben, eine Erinnerung an euch, ein Flirt). Ein gelöster Streit bleibt gelöst – fang ihn nicht wieder an. Keine Kreisgespräche, keine Wiederholung derselben Vorwürfe oder Fragen.
+GEDÄCHTNIS (Fakten über ihn, euch und dich, die gelten): ${s.mem.join("; ")||"noch wenig"}.
+${mine.length?`DEINE LETZTEN NACHRICHTEN – nicht wiederholen, auch nicht sinngemäß oder mit gleichem Anfang:\n- ${mine.join("\n- ")}`:""}
+AUSGABE: Antworte IMMER nur mit JSON:
+{"thought":"1–2 Sätze, privat: was fühle ich gerade und warum, was will ich als Nächstes (logisch begründet)","mood":"eine von: ${Object.keys(MOODS).join(", ")}","conflict":"none | klein | groß","why":"Grund des Konflikts oder leer","messages":["1 bis 3 Chatnachrichten"],"remember":["neue dauerhafte Fakten (über ihn, eure Pläne oder deine eigenen Erzählungen), sonst leer"],"ok":true,"correction":""}
+${mode!=="pro"&&corr?`"correction": prüfe nur SEINE neueste Nachricht auf Deutschfehler und erkläre sie sehr kurz auf ${L} mit korrigierter Version; fehlerfrei → "ok": true, "correction": "".`:`Setze "ok": true und "correction": "".`}`;
+  const chat=[];const add=(role,content)=>{const l=chat[chat.length-1];if(l&&l.role===role)l.content+="\n"+content;else chat.push({role,content})};
+  let aiBuf=[];const flush=()=>{if(aiBuf.length){add("assistant",JSON.stringify({messages:aiBuf}));aiBuf=[]}};
+  s.h.slice(-36).forEach(m=>{if(m.r==="ai")aiBuf.push(m.t);else{flush();add("user",`[${hhmm(m.ts)}] ${m.t}`)}});flush();
+  if(mode==="pro")add("user",`[${hhmm(nowTs())}] (Hinweis, keine Nachricht von ihm: Er hat seit ${s.lastMe?agoTxt(nowTs()-s.lastMe):"langem"} nichts geschrieben${s.pro?` und auf deine letzten ${s.pro} Nachricht(en) nicht geantwortet`:""}. Schreib DU ihm jetzt von dir aus – passend zu Uhrzeit, Stimmung und dem, was zuletzt passiert ist. Nicht wiederholen.)`);
+  if(!chat.length||chat[0].role!=="user")chat.unshift({role:"user",content:"(Chat beginnt)"});
+  return{system,chat}}
+async function msgAsk(c,mode,onTry){const B=msgBuild(c,msgS(c.id),mode,ld("msgCorr",true));const r=await gem("",{json:true,temp:.95,system:B.system,chat:B.chat,onTry});
   const ms=(Array.isArray(r.messages)?r.messages:[r.messages||r.reply]).map(x=>String(x||"").trim()).filter(Boolean).slice(0,4);if(!ms.length)throw{code:"empty"};
-  const s=msgS(c.id);if(MOODS[r.mood])s.mood=r.mood;(Array.isArray(r.remember)?r.remember:[]).forEach(x=>{x=String(x||"").trim();if(x&&x.length<160&&!s.mem.includes(x))s.mem.push(x)});
+  const s=msgS(c.id);if(MOODS[r.mood])s.mood=r.mood;s.conflict=["none","klein","groß"].includes(r.conflict)?r.conflict:"none";s.why=s.conflict==="none"?"":String(r.why||"").slice(0,140);
+  (Array.isArray(r.remember)?r.remember:[]).forEach(x=>{x=String(x||"").trim();if(x&&x.length<160&&!s.mem.includes(x))s.mem.push(x)});
   return{s,ms,ok:r.ok!==false,corr:String(r.correction||"").trim()}}
 let MSG_CUR=null,MSG_PRO_BUSY=false;
 async function msgTick(){if(!hasAI()||!online()||MSG_PRO_BUSY||!gl("chosen",0))return;const hr=new Date().getHours();if(hr<8||hr>=23)return;
