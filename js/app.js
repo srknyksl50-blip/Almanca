@@ -88,20 +88,24 @@ const MODS_F=()=>["msg","coach","ai"].concat(MODS_ALL).filter(m=>(m!=="story"||h
 const hasAI=()=>!!gl("gemkey","");
 const LANGNAME={tr:"Türkisch",en:"Englisch",de:"Deutsch (einfach)",ar:"Arabisch",uk:"Ukrainisch",ru:"Russisch",fa:"Persisch",es:"Spanisch"};
 async function gem(prompt,opt={}){const key=gl("gemkey","");if(!key)throw{code:"nokey"};
-  const models=[...new Set([gl("gemmodel","")||"gemini-flash-latest","gemini-2.5-flash","gemini-2.0-flash"])];let last=null;
-  for(const m of models){let r;try{r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`,{method:"POST",signal:opt.signal,headers:{"Content-Type":"application/json","x-goog-api-key":key},
+  const models=[...new Set([gl("gemmodel","")||"gemini-2.5-flash","gemini-2.5-flash","gemini-flash-latest","gemini-2.0-flash","gemini-2.5-flash-lite"])];let last=null;
+  for(const m of models){let r;const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),opt.timeout||35000);if(opt.signal)opt.signal.addEventListener("abort",()=>ac.abort());
+    try{r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`,{method:"POST",signal:ac.signal,headers:{"Content-Type":"application/json","x-goog-api-key":key},
       body:JSON.stringify({contents:opt.contents||[{role:"user",parts:[{text:prompt}]}],generationConfig:Object.assign({temperature:opt.temp??.8},opt.json?{responseMimeType:"application/json"}:{})})})}
-    catch(e){if(e&&e.name==="AbortError")throw{code:"cancelled"};throw{code:"offline"}}
-    if(r.status===404){last={code:"model"};continue}
-    if(r.status===429)throw{code:"quota"};
-    if(r.status===400||r.status===401||r.status===403){let d={};try{d=await r.json()}catch(e){}const msg=(d.error&&d.error.message)||"";if(/API key|PERMISSION|permission/i.test(msg)||r.status!==400)throw{code:"key"};throw{code:"bad",message:msg}}
-    if(!r.ok){last={code:"server"};continue}
-    const d=await r.json();const txt=(((d.candidates||[])[0]||{}).content||{}).parts?.map(p=>p.text||"").join("")||"";
-    if(!txt)throw{code:/SAFETY|PROHIBITED|BLOCK/.test(JSON.stringify(d.promptFeedback||((d.candidates||[])[0]||{}).finishReason||""))?"safety":"empty"};if(m!==gl("gemmodel",""))gs("gemmodel",m);
-    if(opt.json){const s=txt.replace(/^```(?:json)?\s*/i,"").replace(/```\s*$/,"").trim();try{return JSON.parse(s)}catch(e){const a=s.indexOf("{"),b=s.lastIndexOf("}");if(a>=0&&b>a)return JSON.parse(s.slice(a,b+1));throw{code:"bad"}}}
+    catch(e){clearTimeout(tm);if(opt.signal&&opt.signal.aborted)throw{code:"cancelled"};if(!navigator.onLine)throw{code:"offline"};last={code:ac.signal.aborted?"timeout":"net",detail:m+": "+((e&&e.message)||e)};continue}
+    let d={};try{d=await r.json()}catch(e){}clearTimeout(tm);const msg=(d.error&&d.error.message)||"";
+    if(r.status===404){last={code:"model",detail:m+": 404"};continue}
+    if(r.status===429){last={code:"quota",detail:m+": "+msg.slice(0,140)};continue}
+    if(r.status===401||r.status===403||(r.status===400&&/API key|API_KEY|PERMISSION|permission/i.test(msg)))throw{code:"key",detail:msg.slice(0,160)};
+    if(!r.ok){last={code:r.status===400?"bad":"server",detail:m+": "+r.status+" "+msg.slice(0,140)};continue}
+    const txt=(((d.candidates||[])[0]||{}).content||{}).parts?.map(p=>p.thought?"":(p.text||"")).join("")||"";
+    if(!txt){last={code:/SAFETY|PROHIBITED|BLOCK/.test(JSON.stringify(d.promptFeedback||((d.candidates||[])[0]||{}).finishReason||""))?"safety":"empty",detail:m};if(last.code==="safety")throw last;continue}
+    if(m!==gl("gemmodel",""))gs("gemmodel",m);
+    if(opt.json){const s=txt.replace(/^```(?:json)?\s*/i,"").replace(/```\s*$/,"").trim();try{return JSON.parse(s)}catch(e){const a=s.indexOf("{"),b=s.lastIndexOf("}");try{if(a>=0&&b>a)return JSON.parse(s.slice(a,b+1))}catch(e2){}last={code:"bad",detail:m+": JSON"};continue}}
     return txt}
   throw last||{code:"server"}}
-const gemErr=e=>({nokey:"Önce Ayarlar'dan Gemini anahtarını gir.",key:"Gemini anahtarı geçersiz ya da yetkisiz. Ayarlar'dan kontrol et.",quota:"Gemini'nin ücretsiz kullanım sınırı doldu. Biraz bekle (genelde 1 dakika, günlük sınırda ertesi gün).",offline:"İnternet bağlantısı yok. Yapay zekâ bölümü internet ister.",cancelled:"Durduruldu.",model:"Gemini modeli bulunamadı.",empty:"Gemini boş cevap verdi, tekrar dene.",safety:"Gemini bu mesajı fazla buldu ve cevap vermedi 🙈 Biraz daha hafif yaz."}[e&&e.code]||"Gemini şu an yanıt veremedi, tekrar dene.");
+const gemErrD=e=>gemErr(e)+(e&&e.detail?" ("+e.detail+")":"");
+const gemErr=e=>({timeout:"Gemini çok geç cevap verdi (zaman aşımı). Tekrar dene.",net:"Gemini’ye ulaşılamadı. İnternetini kontrol edip tekrar dene.",nokey:"Önce Ayarlar'dan Gemini anahtarını gir.",key:"Gemini anahtarı geçersiz ya da yetkisiz. Ayarlar'dan kontrol et.",quota:"Gemini'nin ücretsiz kullanım sınırı doldu. Biraz bekle (genelde 1 dakika, günlük sınırda ertesi gün).",offline:"İnternet bağlantısı yok. Yapay zekâ bölümü internet ister.",cancelled:"Durduruldu.",model:"Gemini modeli bulunamadı.",empty:"Gemini boş cevap verdi, tekrar dene.",safety:"Gemini bu mesajı fazla buldu ve cevap vermedi 🙈 Biraz daha hafif yaz."}[e&&e.code]||"Gemini şu an yanıt veremedi, tekrar dene.");
 
 /* ===== kabuk ===== */
 function shell(){
@@ -118,7 +122,7 @@ function route(){
   if(CUR_TASK&&taskView(CUR_TASK)!==v)CUR_TASK=null;
   curView=v;
   $$("#side a,#bottom a").forEach(a=>a.classList.toggle("on",a.dataset.v===v||(v!=="home"&&a.dataset.v==="more"&&MODS_F().includes(v))));
-  if(v!=="msg")MSG_CUR=null;setTop(v);const el=$("#view");el.innerHTML="";VIEWS[v](el);taskBar();fab();window.scrollTo(0,0);
+  if(v!=="msg")MSG_CUR=null;document.body.classList.remove("chatmode");setTop(v);const el=$("#view");el.innerHTML="";VIEWS[v](el);taskBar();fab();window.scrollTo(0,0);
 }
 /* ===== akıllı koç: günlük program ===== */
 const taskView=tk=>tk.type==="mix"||tk.type==="train"?"train":tk.type==="aichat"?"msg":tk.type;
@@ -607,7 +611,7 @@ VIEWS.settings=el=>{
   seg($("#sL"),SET.lang,v=>{SET.lang=v;gs("settings",SET);reloadLang();shell();route()});seg($("#sU"),SET.ui,v=>{SET.ui=v;gs("settings",SET);reloadLang();shell();route()});seg($("#sG"),String(SET.goal),v=>{SET.goal=+v;gs("settings",SET);route()});
   bindShare();
   $("#gS").onclick=async()=>{const v=$("#gK").value.trim();if(v&&!/^•+$/.test(v))gs("gemkey",v);if(!hasAI()){$("#gI").textContent="Önce anahtarı yapıştır.";return}
-    $("#gI").textContent="Test ediliyor…";try{const r=await gem("Antworte nur mit: Hallo!",{temp:0});$("#gI").textContent="✓ Çalışıyor ("+gl("gemmodel","")+"): "+r.trim().slice(0,40);shell()}catch(e){$("#gI").textContent="⚠ "+gemErr(e)}};
+    $("#gI").textContent="Test ediliyor…";try{const r=await gem("Antworte nur mit: Hallo!",{temp:0});$("#gI").textContent="✓ Çalışıyor ("+gl("gemmodel","")+"): "+r.trim().slice(0,40);shell()}catch(e){$("#gI").textContent="⚠ "+gemErrD(e)}};
   const gN=$("#gN");if(gN)gN.onclick=async()=>{if(!window.Notification){return}const r=await Notification.requestPermission();$("#gNi").textContent=r==="granted"?"✓ Açık":"Kapalı"};
   const gD=$("#gD");if(gD)gD.onclick=()=>{localStorage.removeItem("dk_gemkey");localStorage.removeItem("dk_gemmodel");shell();route()};
   $("#sD").onchange=e=>{SET.examDate=e.target.value;gs("settings",SET);toast("✓")};
@@ -671,31 +675,45 @@ async function msgTick(){if(!hasAI()||!online()||MSG_PRO_BUSY||!gl("chosen",0))r
     MSG_PRO_BUSY=true;try{const R=await msgAsk(c,"pro");if(MSG_CUR===c.id){MSG_PRO_BUSY=false;continue}const t0=nowTs();R.ms.forEach((x,i)=>R.s.h.push({r:"ai",t:x,ts:t0+i}));R.s.unread=(R.s.unread||0)+R.ms.length;R.s.last=t0;R.s.pro=(R.s.pro||0)+1;R.s.nextPro=c.gap[0]+Math.random()*(c.gap[1]-c.gap[0]);msgSave(c.id,R.s);notify(`${c.av} ${c.name}`,R.ms[0],"#msg/"+c.id);if(curView==="msg"&&!MSG_CUR)route()}catch(e){}
     MSG_PRO_BUSY=false;break}
   fab()}
+const msgDay=ts=>{const d=new Date(ts),n=new Date(),y=new Date(Date.now()-864e5);return d.toDateString()===n.toDateString()?"Bugün":d.toDateString()===y.toDateString()?"Dün":d.toLocaleDateString("tr",{day:"numeric",month:"long",year:d.getFullYear()!==n.getFullYear()?"numeric":undefined})};
+const msgListTime=ts=>{const d=new Date(ts);return d.toDateString()===new Date().toDateString()?hhmm(ts):(nowTs()-ts<6*864e5?d.toLocaleDateString("tr",{weekday:"short"}):d.toLocaleDateString("tr",{day:"2-digit",month:"2-digit"}))};
+const lastSeen=s=>{const l=[...s.h].reverse().find(m=>m.r==="ai");if(l&&nowTs()-l.ts<3*6e4)return"çevrimiçi";return l?`son görülme ${msgDay(l.ts).toLowerCase()} ${hhmm(l.ts)}`:"çevrimiçi"};
 VIEWS.msg=el=>{if(!hasAI()){location.hash="settings";return}const c=MSGC.find(x=>x.id===location.hash.split("/")[1]);
-  if(!c){MSG_CUR=null;el.innerHTML=`<div class="card" style="padding:0;max-width:720px;overflow:hidden">${MSGC.map(c=>{const s=msgS(c.id),l=s.h[s.h.length-1];return `<a class="mrow" href="#msg/${c.id}"><span class="av">${c.av}</span><span class="bd"><b>${c.name}</b> <span class="small mut">${MOODS[s.mood]||""}</span><span class="small mut ell">${l?esc((l.r==="me"?"Sen: ":"")+l.t):"Henüz mesaj yok, ilk sen yaz 👋"}</span></span><span class="small mut" style="text-align:end;flex:0 0 auto">${l?hhmm(l.ts):""}${s.unread?`<br><span class="dot">${s.unread}</span>`:""}</span></a>`}).join("")}</div>
-    <p class="small mut" style="max-width:720px">Lena ve Max gerçek biri gibi yazar: ruh hâlleri var, seni hatırlarlar, uzun süre yazmazsan uygulamayı açtığında kendiliğinden mesaj atarlar (ve trip atabilirler 😄). Mesajların sadece bu telefonda durur.</p>`;return}
-  MSG_CUR=c.id;let s=msgS(c.id);s.unread=0;msgSave(c.id,s);fab();let busy=false,hideFrom=Infinity;
-  el.innerHTML=`<div class="card chatwrap"><div class="mhead"><a href="#msg" class="b sm" aria-label="geri">‹</a><span class="av">${c.av}</span><div style="min-width:0"><b>${c.name}</b><div class="small mut" id="mSt"></div></div><label class="small row" style="margin-inline-start:auto;gap:4px;flex-wrap:nowrap"><input type="checkbox" id="mCo" ${ld("msgCorr",true)?"checked":""} style="width:18px;height:18px">Düzelt</label></div>
-    <div id="mChat" class="mchat"></div><div class="mbar"><textarea id="mIn" rows="1" placeholder="Almanca yaz…"></textarea><button class="b pri" id="mGo" aria-label="gönder">➤</button></div></div>
-    <div class="row small" style="margin-top:8px;max-width:720px"><button class="b sm" id="mMem">🧠 Hakkımda ne hatırlıyor?</button><button class="b sm" id="mRs">Sohbeti sıfırla</button></div><div id="mMemB" style="max-width:720px"></div>`;
-  const st=x=>{const e=$("#mSt");if(e)e.textContent=x},stIdle=()=>st(`${online()?"çevrimiçi":"çevrimdışı"} · ${MOODS[msgS(c.id).mood]||""}`);
-  const draw=()=>{const box=$("#mChat");if(!box)return;s=msgS(c.id);let lastD="";
-    box.innerHTML=s.h.map((m,i)=>{if(i>=hideFrom)return"";const d=new Date(m.ts).toLocaleDateString("tr",{day:"numeric",month:"long"}),sep=d!==lastD?`<div class="mday">${d}</div>`:"";lastD=d;
-      return sep+(m.r==="me"?`<div class="bub me">${esc(m.t)}<span class="mt">${hhmm(m.ts)} ✓✓</span></div>${m.c?`<div class="corr ${m.ok?"":"err"}"><b>✎ düzeltme</b>${esc(m.c)}</div>`:""}`:`<div class="bub ai">${esc(m.t)}${m.tr?`<div class="btr">${esc(m.tr)}</div>`:""}<span class="mt">${hhmm(m.ts)}</span><div class="btools"><button data-a="tr" data-i="${i}">${m.tr?"Gizle":"Çevir"}</button><button data-a="say" data-i="${i}">🔊</button></div></div>`)}).join("")+(busy?`<div class="bub ai typing" aria-label="yazıyor"><i></i><i></i><i></i></div>`:"");
+  if(!c){MSG_CUR=null;document.body.classList.remove("chatmode");
+    const rows=MSGC.map(c=>({c,s:msgS(c.id)})).sort((a,b)=>(b.s.last||0)-(a.s.last||0));
+    el.innerHTML=`<div class="wa-list"><div class="wa-lh"><b>Sohbetler</b><span class="small mut">${msgUnread()?msgUnread()+" okunmamış":""}</span></div>${rows.map(({c,s})=>{const l=s.h[s.h.length-1];return `<a class="wa-row" href="#msg/${c.id}"><span class="wa-av ${c.id}">${c.av}</span><span class="wa-rb"><span class="wa-r1"><b>${c.name}</b><small class="${s.unread?"un":""}">${l?msgListTime(l.ts):""}</small></span><span class="wa-r2"><span class="ell">${l?(l.r==="me"?`<span class="tk ${s.h.some(m=>m.r==="ai"&&m.ts>l.ts)?"rd":""}">✓✓</span> `:"")+esc(l.t):`<i>Merhaba de 👋</i>`}</span>${s.unread?`<span class="wa-badge">${s.unread}</span>`:""}</span></span></a>`}).join("")}</div>
+    <p class="small mut wa-note">🔒 Mesajların sadece bu telefonda saklanır. Lena ve Max uzun süre yazmazsan sana kendiliğinden yazar.</p>`;return}
+  MSG_CUR=c.id;document.body.classList.add("chatmode");let s=msgS(c.id);s.unread=0;msgSave(c.id,s);fab();let busy=false,hideFrom=Infinity,openC=null,openA=null;
+  el.innerHTML=`<div class="wa"><header class="wa-h"><a href="#msg" class="wa-back" aria-label="geri">‹</a><span class="wa-av ${c.id} sm">${c.av}</span><div class="wa-who"><b>${c.name} <span id="mMood"></span></b><small id="mSt"></small></div><button class="wa-ic" id="mMenu" aria-label="menü">⋮</button>
+     <div class="wa-menu" id="mMenuB" hidden><label><input type="checkbox" id="mCo" ${ld("msgCorr",true)?"checked":""}> Hatalarımı düzelt</label><button id="mMem">🧠 Hakkımda ne hatırlıyor?</button><button id="mOth">💬 Diğer sohbetler</button><button id="mRs" class="dng">🗑 Sohbeti sil</button></div></header>
+    <div class="wa-body" id="mChat"></div><div id="mMemB"></div>
+    <footer class="wa-f"><div class="wa-in"><textarea id="mIn" rows="1" placeholder="Mesaj" enterkeyhint="send"></textarea></div><button class="wa-send" id="mGo" aria-label="gönder"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M3.4 20.4l17.5-7.5c.8-.4.8-1.5 0-1.9L3.4 3.6c-.7-.3-1.4.2-1.4.9L2 9.1c0 .5.4.9.9 1l12.1 1.9-12.1 1.9c-.5.1-.9.5-.9 1l0 4.6c0 .7.7 1.2 1.4.9z"/></svg></button></footer></div>`;
+  const stIdle=()=>{const S=msgS(c.id);$("#mSt").textContent=online()?lastSeen(S):"bağlantı yok";$("#mMood").textContent=(MOODS[S.mood]||"").split(" ")[0]};
+  const draw=()=>{const box=$("#mChat");if(!box)return;s=msgS(c.id);let lastD="",prev=null;const lastAi=Math.max(0,...s.h.filter(m=>m.r==="ai").map(m=>m.ts));
+    box.innerHTML=`<div class="wa-sys">🔒 Bu sohbet sadece senin telefonunda. ${c.name} bir yapay zekâ karakteridir.</div>`+s.h.map((m,i)=>{if(i>=hideFrom)return"";const d=msgDay(m.ts),sep=d!==lastD?`<div class="wa-day">${d}</div>`:"";const first=sep||!prev||prev.r!==m.r;lastD=d;prev=m;
+      if(m.r==="me")return sep+`<div class="wa-m me${first?" first":""}" data-i="${i}"><span class="tx">${esc(m.t)}</span><span class="wa-t">${hhmm(m.ts)} <span class="tk ${lastAi>m.ts?"rd":""}">✓✓</span></span>${m.c?`<button class="wa-cf ${m.ok?"ok":""}" data-c="${i}" aria-label="düzeltme">${m.ok?"✓":"✎"}</button>`:""}</div>${m.c&&openC===i?`<div class="wa-corr ${m.ok?"ok":""}">${esc(m.c)}</div>`:""}${m.fail&&!busy?`<div class="wa-fail">⚠ ${c.name} cevap veremedi: ${esc(m.fail)}<button data-retry="${m.ts}">↻ Tekrar dene</button></div>`:""}`;
+      return sep+`<div class="wa-m ai${first?" first":""}" data-i="${i}"><span class="tx">${esc(m.t)}</span>${m.tr?`<span class="wa-tr">${esc(m.tr)}</span>`:""}<span class="wa-t">${hhmm(m.ts)}</span></div>${openA===i?`<div class="wa-act"><button data-a="tr" data-i="${i}">🌐 ${m.tr?"Çeviriyi gizle":"Çevir"}</button><button data-a="say" data-i="${i}">🔊 Dinle</button></div>`:""}`}).join("")+(busy?`<div class="wa-m ai first typing"><i></i><i></i><i></i></div>`:"");
     box.scrollTop=box.scrollHeight;
-    box.querySelectorAll("button[data-a]").forEach(b=>b.onclick=async()=>{const S=msgS(c.id),m=S.h[+b.dataset.i];if(!m)return;if(b.dataset.a==="say"){speak(m.t,.95);return}if(m.tr){delete m.tr;msgSave(c.id,S);draw();return}
-      try{m.tr=(await gem(`Übersetze ins ${EXL()}. Antworte nur mit der Übersetzung:\n\n${m.t}`,{temp:.2})).trim();msgSave(c.id,S);draw()}catch(e){toast(gemErr(e))}})};
-  const send=async()=>{const v=$("#mIn").value.trim();if(!v||busy)return;s=msgS(c.id);const me={r:"me",t:v,ts:nowTs()};s.h.push(me);s.lastMe=me.ts;s.last=me.ts;s.pro=0;msgSave(c.id,s);$("#mIn").value="";draw();
-    busy=true;await sleep(600+Math.random()*900);if(MSG_CUR!==c.id)return;st("yazıyor…");draw();
-    try{const R=await msgAsk(c,"reply");const mm=R.s.h.find(x=>x.r==="me"&&x.ts===me.ts);if(mm){mm.c=R.corr;mm.ok=R.ok}
-      logAns("aichat","msg|"+c.id,{tr:"Mesaj: "+c.name,en:"Chat: "+c.name},R.ok,v,"",{tr:R.corr,en:R.corr});
+    box.querySelectorAll(".wa-m.ai[data-i]").forEach(b=>b.onclick=()=>{const i=+b.dataset.i;openA=openA===i?null:i;const st=box.scrollTop;draw();box.scrollTop=st});
+    box.querySelectorAll("[data-retry]").forEach(b=>b.onclick=e=>{e.stopPropagation();reply(+b.dataset.retry)});
+    box.querySelectorAll(".wa-cf").forEach(b=>b.onclick=e=>{e.stopPropagation();const i=+b.dataset.c;openC=openC===i?null:i;const st=box.scrollTop;draw();box.scrollTop=st});
+    box.querySelectorAll("button[data-a]").forEach(b=>b.onclick=async e=>{e.stopPropagation();const S=msgS(c.id),m=S.h[+b.dataset.i];if(!m)return;if(b.dataset.a==="say"){speak(m.t,.95);return}const st=box.scrollTop;if(m.tr){delete m.tr;msgSave(c.id,S);draw();box.scrollTop=st;return}
+      b.textContent="…";try{m.tr=(await gem(`Übersetze ins ${EXL()}. Antworte nur mit der Übersetzung:\n\n${m.t}`,{temp:.2})).trim();msgSave(c.id,S);draw();box.scrollTop=st}catch(e){toast(gemErr(e))}})};
+  const inp=$("#mIn"),grow=()=>{inp.style.height="auto";inp.style.height=Math.min(120,inp.scrollHeight)+"px"};inp.addEventListener("input",grow);
+  const send=async()=>{const v=inp.value.trim();if(!v||busy)return;s=msgS(c.id);const me={r:"me",t:v,ts:nowTs()};s.h.push(me);s.lastMe=me.ts;s.last=me.ts;s.pro=0;msgSave(c.id,s);inp.value="";grow();openA=null;draw();
+    busy=true;await sleep(700+Math.random()*1100);if(MSG_CUR!==c.id){busy=false;return}$("#mSt").textContent="çevrimiçi";await sleep(400);reply(me.ts)};
+  const reply=async ts=>{if(MSG_CUR!==c.id)return;busy=true;{const S=msgS(c.id),m=S.h.find(x=>x.r==="me"&&x.ts===ts);if(m&&m.fail){delete m.fail;msgSave(c.id,S)}}$("#mSt").textContent="yazıyor…";draw();
+    try{const R=await msgAsk(c,"reply");const mm=R.s.h.find(x=>x.r==="me"&&x.ts===ts);if(mm){mm.c=R.corr;mm.ok=R.ok;delete mm.fail}
+      logAns("aichat","msg|"+c.id,{tr:"Mesaj: "+c.name,en:"Chat: "+c.name},R.ok,mm?mm.t:"","",{tr:R.corr,en:R.corr});
       const base=R.s.h.length,t0=nowTs();R.ms.forEach((x,i)=>R.s.h.push({r:"ai",t:x,ts:t0+i}));R.s.last=t0;msgSave(c.id,R.s);
-      for(let i=0;i<R.ms.length;i++){hideFrom=base+i;busy=true;if(MSG_CUR!==c.id)break;draw();await sleep(Math.min(3200,500+R.ms[i].length*38))}}
-    catch(e){toast(gemErr(e))}
-    hideFrom=Infinity;busy=false;if(MSG_CUR===c.id){stIdle();draw()}};
-  $("#mGo").onclick=send;$("#mIn").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send()}});$("#mCo").onchange=e=>sv("msgCorr",e.target.checked);
-  $("#mMem").onclick=()=>{const S=msgS(c.id);$("#mMemB").innerHTML=`<div class="card" style="margin-top:8px"><b>🧠 ${c.name} şunları hatırlıyor</b>${S.mem.length?`<ul class="small">${S.mem.map(x=>`<li>${esc(x)}</li>`).join("")}</ul><button class="b sm" id="mFg">Hepsini unut</button>`:`<p class="small mut">Henüz bir şey yok. Kendinden bahset, hatırlayacak.</p>`}</div>`;const f=$("#mFg");if(f)f.onclick=()=>{const S2=msgS(c.id);S2.mem=[];msgSave(c.id,S2);$("#mMemB").innerHTML=""}};
-  let armed=0;$("#mRs").onclick=()=>{if(!armed){armed=1;$("#mRs").textContent=t("sure");return}const all=ld("msgs",{});delete all[c.id];sv("msgs",all);route()};
+      for(let i=0;i<R.ms.length;i++){hideFrom=base+i;busy=true;if(MSG_CUR!==c.id)break;$("#mSt").textContent="yazıyor…";draw();await sleep(Math.min(3200,500+R.ms[i].length*38))}}
+    catch(e){const S=msgS(c.id),m=S.h.find(x=>x.r==="me"&&x.ts===ts);if(m){m.fail=gemErrD(e);msgSave(c.id,S)}}
+    hideFrom=Infinity;busy=false;if(MSG_CUR===c.id){draw();stIdle()}};
+  $("#mGo").onclick=send;inp.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!/Mobi|iPhone|Android/.test(navigator.userAgent)){e.preventDefault();send()}});
+  const menu=$("#mMenuB");$("#mMenu").onclick=e=>{e.stopPropagation();menu.hidden=!menu.hidden};el.addEventListener("click",e=>{if(!menu.hidden&&!menu.contains(e.target)&&e.target.id!=="mMenu")menu.hidden=true});
+  $("#mCo").onchange=e=>sv("msgCorr",e.target.checked);$("#mOth").onclick=()=>location.hash="msg";
+  $("#mMem").onclick=()=>{menu.hidden=true;const S=msgS(c.id);$("#mMemB").innerHTML=`<div class="wa-sheet"><div class="row between"><b>🧠 ${c.name} şunları hatırlıyor</b><button class="b sm" id="mMx">✕</button></div>${S.mem.length?`<ul class="small">${S.mem.map(x=>`<li>${esc(x)}</li>`).join("")}</ul><button class="b sm" id="mFg">Hepsini unut</button>`:`<p class="small mut">Henüz bir şey yok. Kendinden bahset, hatırlayacak.</p>`}</div>`;$("#mMx").onclick=()=>$("#mMemB").innerHTML="";const f=$("#mFg");if(f)f.onclick=()=>{const S2=msgS(c.id);S2.mem=[];msgSave(c.id,S2);$("#mMemB").innerHTML=""}};
+  let armed=0;$("#mRs").onclick=()=>{if(!armed){armed=1;$("#mRs").textContent="🗑 Emin misin? Tekrar bas";return}const all=ld("msgs",{});delete all[c.id];sv("msgs",all);route()};
   stIdle();draw()};
 
 /* --- her ekranda asistan (✨) --- */
@@ -729,7 +747,7 @@ AKTUELLER BILDSCHIRM (${curView}):
 ${scr}
 VERLAUF:
 ${H.slice(-12).map(m=>(m.r==="me"?"Person: ":"Koç: ")+m.t).join("\n")}`;
-  try{H.push({r:"ai",t:(await gem(p,{temp:.6})).trim()})}catch(e){H.push({r:"ai",t:"⚠ "+gemErr(e)})}
+  try{H.push({r:"ai",t:(await gem(p,{temp:.6})).trim()})}catch(e){H.push({r:"ai",t:"⚠ "+gemErrD(e)})}
   ASST_BUSY=false;sv("asst",H.slice(-40));asstDraw()}
 
 /* --- 3 günde bir koç denetimi: rapor + hedefli alıştırma + yeni hikâye + yeni kelime --- */
