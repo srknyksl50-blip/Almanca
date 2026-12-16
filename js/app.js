@@ -49,7 +49,7 @@ const stopSpeak=()=>{try{speechSynthesis.cancel()}catch(e){}if(AEL){AEL.pause();
 let LOG=ld("log",[]),LVL=ld("lvl",{}),SRS=ld("srs",{}),RECENT=ld("recent",[]);
 function reloadLang(){P=PACKS[SET.lang];LOG=ld("log",[]);LVL=ld("lvl",{});SRS=ld("srs",{});RECENT=ld("recent",[]);document.body.className="lang-"+SET.lang;document.documentElement.lang=SET.ui;document.documentElement.dir=(window.RTL||[]).includes(SET.ui)?"rtl":"ltr"}
 const lv=tp=>LVL[tp]||1;
-const EXTRA={match:"m_match",cloze:"m_cloze",story:"m_story",read:"m_read",listen:"m_listen",dict:"m_dict",pron:"m_pron",sent:"m_sent",write:"m_write"};
+const EXTRA={aichat:"m_aichat",aiex:"m_aiex",match:"m_match",cloze:"m_cloze",story:"m_story",read:"m_read",listen:"m_listen",dict:"m_dict",pron:"m_pron",sent:"m_sent",write:"m_write"};
 const hasStories=()=>SET.lang==="de"&&Array.isArray(window.STORIES_DE);
 const storyIdx=dk=>{const n=Math.round((new Date(dk)-new Date("2026-12-01"))/864e5);const L=window.STORIES_DE.length;return((n%L)+L)%L};
 const topicName=k=>P.topics[k]?tx(P.topics[k]):EXTRA[k]?t(EXTRA[k]):k;
@@ -80,10 +80,28 @@ function nextQ(only){for(let k=0;k<30;k++){const tp=pickTopic(only);let q=build(
   if(!RECENT.includes(q.q)){RECENT.push(q.q);if(RECENT.length>200)RECENT=RECENT.slice(-200);sv("recent",RECENT);return q}}return build(pickTopic(only))}
 
 /* ===== ikonlar ===== */
-const ICO={level:'<path d="M12 20V10M18 20V4M6 20v-4"/>',match:'<rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="13" width="7" height="7" rx="1.5"/><path d="M10 7.5h3a2 2 0 0 1 2 2V13"/>',cloze:'<path d="M4 6h16M4 12h4M14 12h6M4 18h10"/><rect x="9" y="10" width="4" height="4" rx="1"/>',story:'<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M8 7h8M8 11h6"/>',today:'<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/>',home:'<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',train:'<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',exam:'<path d="M9 3h6l1 2h3v16H5V5h3z"/><path d="M9 12l2 2 4-4"/>',analysis:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',more:'<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',vocab:'<path d="M4 4h12a4 4 0 0 1 4 4v12H8a4 4 0 0 1-4-4z"/><path d="M8 9h8M8 13h5"/>',sent:'<path d="M4 6h16M4 12h10M4 18h13"/>',read:'<path d="M2 5h7a3 3 0 0 1 3 3v12a2 2 0 0 0-2-2H2zM22 5h-7a3 3 0 0 0-3 3v12a2 2 0 0 1 2-2h8z"/>',listen:'<path d="M3 14v-2a9 9 0 0 1 18 0v2"/><path d="M3 14h4v6H3zM17 14h4v6h-4z"/>',dict:'<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',pron:'<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4"/>',write:'<path d="M4 4h16v12H5.2L4 17.2z"/><path d="M8 8h8M8 12h5"/>',speak:'<path d="M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-6.4A8 8 0 1 1 21 12z"/>',guide:'<circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16v.5"/>',plan:'<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/>',settings:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'};
+const ICO={ai:'<rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4M9 12h.01M15 12h.01M9 16h6"/>',level:'<path d="M12 20V10M18 20V4M6 20v-4"/>',match:'<rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="13" width="7" height="7" rx="1.5"/><path d="M10 7.5h3a2 2 0 0 1 2 2V13"/>',cloze:'<path d="M4 6h16M4 12h4M14 12h6M4 18h10"/><rect x="9" y="10" width="4" height="4" rx="1"/>',story:'<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M8 7h8M8 11h6"/>',today:'<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/>',home:'<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',train:'<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',exam:'<path d="M9 3h6l1 2h3v16H5V5h3z"/><path d="M9 12l2 2 4-4"/>',analysis:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',more:'<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',vocab:'<path d="M4 4h12a4 4 0 0 1 4 4v12H8a4 4 0 0 1-4-4z"/><path d="M8 9h8M8 13h5"/>',sent:'<path d="M4 6h16M4 12h10M4 18h13"/>',read:'<path d="M2 5h7a3 3 0 0 1 3 3v12a2 2 0 0 0-2-2H2zM22 5h-7a3 3 0 0 0-3 3v12a2 2 0 0 1 2-2h8z"/>',listen:'<path d="M3 14v-2a9 9 0 0 1 18 0v2"/><path d="M3 14h4v6H3zM17 14h4v6h-4z"/>',dict:'<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',pron:'<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4"/>',write:'<path d="M4 4h16v12H5.2L4 17.2z"/><path d="M8 8h8M8 12h5"/>',speak:'<path d="M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-6.4A8 8 0 1 1 21 12z"/>',guide:'<circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16v.5"/>',plan:'<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/>',settings:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'};
 const ic=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICO[k]}</svg>`;
 const MODS_ALL=["level","story","match","cloze","plan","vocab","sent","read","listen","dict","pron","write","speak","guide","settings"];
-const MODS_F=()=>MODS_ALL.filter(m=>m!=="story"||hasStories());
+const MODS_F=()=>["ai"].concat(MODS_ALL).filter(m=>(m!=="story"||hasStories())&&(m!=="ai"||hasAI()));
+/* ===== Gemini (sadece anahtarı giren cihazda) ===== */
+const hasAI=()=>!!gl("gemkey","");
+const LANGNAME={tr:"Türkisch",en:"Englisch",de:"Deutsch (einfach)",ar:"Arabisch",uk:"Ukrainisch",ru:"Russisch",fa:"Persisch",es:"Spanisch"};
+async function gem(prompt,opt={}){const key=gl("gemkey","");if(!key)throw{code:"nokey"};
+  const models=[...new Set([gl("gemmodel","")||"gemini-flash-latest","gemini-2.5-flash","gemini-2.0-flash"])];let last=null;
+  for(const m of models){let r;try{r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`,{method:"POST",signal:opt.signal,headers:{"Content-Type":"application/json","x-goog-api-key":key},
+      body:JSON.stringify({contents:opt.contents||[{role:"user",parts:[{text:prompt}]}],generationConfig:Object.assign({temperature:opt.temp??.8},opt.json?{responseMimeType:"application/json"}:{})})})}
+    catch(e){if(e&&e.name==="AbortError")throw{code:"cancelled"};throw{code:"offline"}}
+    if(r.status===404){last={code:"model"};continue}
+    if(r.status===429)throw{code:"quota"};
+    if(r.status===400||r.status===401||r.status===403){let d={};try{d=await r.json()}catch(e){}const msg=(d.error&&d.error.message)||"";if(/API key|PERMISSION|permission/i.test(msg)||r.status!==400)throw{code:"key"};throw{code:"bad",message:msg}}
+    if(!r.ok){last={code:"server"};continue}
+    const d=await r.json();const txt=(((d.candidates||[])[0]||{}).content||{}).parts?.map(p=>p.text||"").join("")||"";
+    if(!txt)throw{code:"empty"};if(m!==gl("gemmodel",""))gs("gemmodel",m);
+    if(opt.json){const s=txt.replace(/^```(?:json)?\s*/i,"").replace(/```\s*$/,"").trim();try{return JSON.parse(s)}catch(e){const a=s.indexOf("{"),b=s.lastIndexOf("}");if(a>=0&&b>a)return JSON.parse(s.slice(a,b+1));throw{code:"bad"}}}
+    return txt}
+  throw last||{code:"server"}}
+const gemErr=e=>({nokey:"Önce Ayarlar'dan Gemini anahtarını gir.",key:"Gemini anahtarı geçersiz ya da yetkisiz. Ayarlar'dan kontrol et.",quota:"Gemini'nin ücretsiz kullanım sınırı doldu. Biraz bekle (genelde 1 dakika, günlük sınırda ertesi gün).",offline:"İnternet bağlantısı yok. Yapay zekâ bölümü internet ister.",cancelled:"Durduruldu.",model:"Gemini modeli bulunamadı.",empty:"Gemini boş cevap verdi, tekrar dene."}[e&&e.code]||"Gemini şu an yanıt veremedi, tekrar dene.");
 
 /* ===== kabuk ===== */
 function shell(){
@@ -103,7 +121,7 @@ function route(){
   setTop(v);const el=$("#view");el.innerHTML="";VIEWS[v](el);taskBar();window.scrollTo(0,0);
 }
 /* ===== akıllı koç: günlük program ===== */
-const taskView=tk=>tk.type==="mix"||tk.type==="train"?"train":tk.type;
+const taskView=tk=>tk.type==="mix"||tk.type==="train"?"train":tk.type==="aichat"?"ai":tk.type;
 const fill=(s,o)=>s.replace(/\{(\w+)\}/g,(m,k)=>o[k]??m);
 function daysSince(tp){const l=[...LOG].reverse().find(x=>x.t===tp);if(!l)return null;return Math.round((new Date(today())-new Date(l.d))/864e5)}
 function makeDay(){const key="day_"+today();let D=ld(key,null);
@@ -121,13 +139,13 @@ function makeDay(){const key="day_"+today();let D=ld(key,null);
   const examDay=dow===6||(ed!==null&&ed>=0&&ed<=21&&dow%3===0);if(examDay&&ed!==null&&ed>=0&&ed<=21)reasons.push(fill(t("r_exam"),{d:ed}));
   const rl=(window.SpeechRecognition||window.webkitSpeechRecognition)?["write","cloze","dict","match","pron"]:["write","cloze","dict","match"],rot=rl[Math.floor(Date.now()/864e5)%rl.length];
   const tasks=[{type:Math.floor(Date.now()/864e5)%3===1?"match":"vocab",n:Math.floor(Date.now()/864e5)%3===1?6:10}];if(hasStories())tasks.push({type:"story",n:4});tasks.push({type:"train",topic:A.k,n:n1});if(B)tasks.push({type:"train",topic:B.k,n:10});
-  tasks.push({type:dow%2?"read":"listen",n:3});if(!(rot==="match"&&tasks[0].type==="match"))tasks.push({type:rot,n:rot==="write"?1:rot==="cloze"||rot==="match"?6:3});tasks.push(examDay?{type:"exam",n:12}:{type:"mix",n:15});
+  tasks.push({type:dow%2?"read":"listen",n:3});if(!(rot==="match"&&tasks[0].type==="match"))tasks.push({type:rot,n:rot==="write"?1:rot==="cloze"||rot==="match"?6:3});tasks.push(examDay?{type:"exam",n:12}:{type:"mix",n:15});if(hasAI())tasks.splice(tasks.length-1,0,{type:"aichat",n:5});
   tasks.forEach((x,i)=>{x.id=today()+"|"+i;x.date=today()});D={v:2,date:today(),tasks,reasons};sv(key,D);return D}
-const taskLabel=tk=>tk.type==="train"?`${t("taskTrain")}: ${topicName(tk.topic)}`:t({match:"taskMatch",cloze:"taskCloze",story:"taskStory",vocab:"taskVocab",mix:"taskMix",read:"taskRead",listen:"taskListen",dict:"taskDict",write:"taskWrite",pron:"taskPron",exam:"taskExam"}[tk.type]);
+const taskLabel=tk=>tk.type==="train"?`${t("taskTrain")}: ${topicName(tk.topic)}`:t({aichat:"taskAichat",match:"taskMatch",cloze:"taskCloze",story:"taskStory",vocab:"taskVocab",mix:"taskMix",read:"taskRead",listen:"taskListen",dict:"taskDict",write:"taskWrite",pron:"taskPron",exam:"taskExam"}[tk.type]);
 const taskProg=tk=>Math.min(tk.n,LOG.filter(x=>x.k===tk.id).length);
 const taskDone=tk=>taskProg(tk)>=tk.n;
 function dayState(){const D=makeDay();const done=D.tasks.filter(taskDone).length,next=D.tasks.find(x=>!taskDone(x));return{D,done,next}}
-function startTask(tk){CUR_TASK=tk;if(tk.type==="vocab")sv("vMode","mean");if(tk.type==="train"){location.hash="train/"+tk.topic}else location.hash=taskView(tk);if(location.hash.slice(1)===taskView(tk))route()}
+function startTask(tk){CUR_TASK=tk;if(tk.type==="vocab")sv("vMode","mean");if(tk.type==="aichat")sv("aiTab","chat");if(tk.type==="train"){location.hash="train/"+tk.topic}else location.hash=taskView(tk);if(location.hash.slice(1)===taskView(tk))route()}
 function taskBar(){const host=$("#tb");host.innerHTML="";if(!CUR_TASK)return;const tk=CUR_TASK,p=taskProg(tk),d=p>=tk.n;
   const bar=document.createElement("div");bar.className="card";bar.style.cssText="border-color:var(--acc);padding:12px 14px";
   const st=dayState();bar.innerHTML=`<div class="row between"><b>${d?"✅":"🎯"} ${esc(taskLabel(tk))}</b><span class="pill">${p}/${tk.n}</span></div><div class="prog" style="margin:8px 0 0"><i style="width:${p/tk.n*100}%"></i></div>${d?`<div class="row" style="margin-top:10px"><b style="color:var(--ok)">${t("taskDone")}</b>${st.next?`<button class="b pri sm" id="tbNext">${t("nextTask")}: ${esc(taskLabel(st.next))} →</button>`:`<a class="b sm" href="#today">${t("allDone")}</a>`}</div>`:""}`;
@@ -211,6 +229,105 @@ VIEWS.cloze=el=>{const S=STORIES_DE[(storyIdx(today())+1+Math.floor(Math.random(
     if(done){$("#cN").onclick=route;const k=picks.filter(i=>ans[i]===word(i)).length;$("#cFb").innerHTML=`<div class="fb ${k===picks.length?"ok":"no"}"><b>${k}/${picks.length}</b></div>`}
     else{$("#cX").onclick=()=>{Object.keys(ans).forEach(k=>delete ans[k]);cur=null;draw()};$("#cC").onclick=()=>{picks.forEach(i=>logAns("cloze","cloze|"+word(i),{tr:S.t,en:S.t},ans[i]===word(i),ans[i]||"–",word(i),{tr:"",en:""}));draw(true)}}};
   cur=picks[0];draw()};
+/* --- AI partner (Gemini) --- */
+const AISC=[
+ {id:"freund",n:"Arkadaş (Max)",d:"Max, 28, dein guter Freund aus dem Deutschkurs. Ihr duzt euch. Locker, humorvoll, fragt nach Alltag, Plänen und Hobbys.",f:"Hey! Na, wie war dein Tag? Hast du am Wochenende schon was vor?"},
+ {id:"freundin",n:"Kız arkadaş (Lena)",d:"Lena, deine Freundin; ihr seid seit einem halben Jahr zusammen und duzt euch. Liebevoll, warmherzig, manchmal neckisch. Alltag, Gefühle, Pläne für Dates. Immer respektvoll und jugendfrei.",f:"Hallo Schatz! Ich hab gerade an dich gedacht. Wie geht's dir heute?"},
+ {id:"kollege",n:"İş arkadaşı",d:"Julia, deine Kollegin im Büro. Ihr duzt euch. Projekte, Meetings, Mittagspause, Urlaub.",f:"Guten Morgen! Hast du kurz Zeit? Es geht um das Meeting am Donnerstag."},
+ {id:"arzt",n:"Doktor",d:"Dr. Becker, Hausarzt. Höflich, siezt, fragt nach Beschwerden, gibt Ratschläge, Rezept oder Krankschreibung.",f:"Guten Tag, nehmen Sie bitte Platz. Was führt Sie heute zu mir?"},
+ {id:"vermieter",n:"Ev sahibi",d:"Herr Krause, Vermieter. Etwas mürrisch aber fair, siezt. Reparaturen, Nebenkosten, Kaution, Hausordnung.",f:"Krause hier. Sie hatten wegen eines Problems in der Wohnung angerufen?"},
+ {id:"amt",n:"Resmî daire",d:"Frau Schmidt, Sachbearbeiterin im Bürgeramt. Sachlich, siezt, fragt nach Dokumenten, erklärt Abläufe.",f:"Guten Tag. Worum geht es heute?"},
+ {id:"bewerbung",n:"İş görüşmesi",d:"Frau Weber, Personalchefin. Vorstellungsgespräch, siezt: Erfahrung, Stärken, Schwächen, Motivation, Gehalt.",f:"Herzlich willkommen! Erzählen Sie doch bitte zuerst etwas über sich."},
+ {id:"pruefung",n:"Sınav (Sprechen)",d:"Prüferin der Goethe/telc-Prüfung. Simuliere die mündliche Prüfung: erst gemeinsam etwas planen (du bist der Partner), dann eine kurze Präsentation mit Fragen. Nach etwa 10 Wechseln gibst du eine Bewertung mit Punkten, Stärken und Verbesserungen in der Erklärungssprache.",f:"Guten Tag! Im ersten Teil planen wir zusammen: Ihr Deutschkurs möchte eine Abschiedsfeier für die Lehrerin organisieren. Was schlagen Sie vor?"},
+ {id:"kellner",n:"Restoran",d:"Kellner in einem Restaurant in München. Freundlich, siezt, Bestellung, Empfehlungen, Rechnung.",f:"Guten Abend! Haben Sie reserviert?"},
+ {id:"custom",n:"Kendi senaryom",d:"",f:""}];
+const AIEX={mc:"Multiple Choice mit genau 3 Optionen ('options'), 'answer' ist der Text der richtigen Option",gap:"Lückentext: deutscher Satz mit ___ für EIN fehlendes Wort; 'answer' ist die Ergänzung, keine 'options'",trans:"Übersetzung: 'q' ist ein Satz in der Erklärungssprache, 'answer' die beste deutsche Übersetzung, keine 'options'",transform:"Satzumformung: 'q' enthält einen deutschen Satz und eine Anweisung (z. B. ins Passiv, mit obwohl verbinden), 'answer' der umgeformte Satz, keine 'options'",vocab:"Wortschatz-Multiple-Choice mit 3 Optionen ('options') zu Bedeutung oder Artikel, 'answer' ist der Text der richtigen Option"};
+VIEWS.ai=el=>{if(!hasAI()){location.hash="settings";return}
+  const tab=ld("aiTab","chat"),lvl=ld("aiLvl",(ld("placement",{est:"B1"}).est||"B1").replace("A2","B1")),EXL=LANGNAME[SET.ui]||"Türkisch";
+  el.innerHTML=`<div class="row between"><div class="seg" id="aiT"><button data-v="chat">Sohbet</button><button data-v="ex">Alıştırma üret</button><button data-v="write">Yazı düzelt</button><button data-v="story">Hikâye üret</button></div><div class="seg" id="aiL"><button data-v="B1">B1</button><button data-v="B2">B2</button></div></div><div id="aiBox"></div>`;
+  seg($("#aiT"),tab,v=>{sv("aiTab",v);route()});seg($("#aiL"),lvl,v=>{sv("aiLvl",v);route()});
+  const box=$("#aiBox");
+  if(tab==="chat"){let sc=ld("aiScen","freund");const chats=ld("aiChats",{});let busy=false;
+    const cur=()=>AISC.find(s=>s.id===sc)||AISC[0];
+    const hist=()=>{if(!chats[sc]){const s=cur();chats[sc]=s.f?[{r:"ai",t:s.f}]:[]}return chats[sc]};
+    const save=()=>{Object.keys(chats).forEach(k=>{if(chats[k].length>80)chats[k]=chats[k].slice(-80)});sv("aiChats",chats)};
+    box.innerHTML=`<div class="seg" id="aiS">${AISC.map(s=>`<button data-v="${s.id}">${esc(s.n)}</button>`).join("")}</div><p class="small mut" id="aiSd" style="margin:0 0 8px"></p><textarea id="aiCu" rows="2" hidden placeholder="Kendi senaryon (Almanca ya da Türkçe): ör. Fitness salonunda antrenöre program soruyorum."></textarea>
+     <div class="card"><div id="aiChat"></div><div class="row" style="margin-top:10px;flex-wrap:nowrap;align-items:flex-end"><textarea id="aiIn" rows="1" style="min-height:46px" placeholder="Almanca yaz… (Enter = gönder)"></textarea><button class="b pri" id="aiSend">Gönder</button></div>
+     <div class="row between small" style="margin-top:8px"><label class="row" style="gap:6px"><input type="checkbox" id="aiCorr" ${ld("aiCorr",true)?"checked":""} style="width:20px;height:20px"> Mesajlarımı düzelt</label><button class="b sm" id="aiReset">Sohbeti sıfırla</button></div></div>`;
+    const drawS=()=>{seg($("#aiS"),sc,v=>{sc=v;sv("aiScen",v);drawS();draw()});const s=cur();$("#aiCu").hidden=s.id!=="custom";$("#aiSd").textContent=s.id==="custom"?"Senaryoyu yaz, sonra ilk mesajını gönder.":s.d};
+    $("#aiCu").value=ld("aiCuTxt","");$("#aiCu").oninput=()=>sv("aiCuTxt",$("#aiCu").value);$("#aiCorr").onchange=e=>sv("aiCorr",e.target.checked);
+    const draw=()=>{const c=$("#aiChat"),h=hist();if(!h.length){c.innerHTML=`<p class="mut" style="text-align:center">Almanca yazarak başla.</p>`;return}
+      c.innerHTML=h.map((m,i)=>m.r==="me"?`<div class="bub me">${esc(m.t)}</div>${m.c?`<div class="corr ${m.ok?"":"err"}"><b>${m.ok?"✓":"✎"}</b>${esc(m.c)}</div>`:""}`:`<div class="bub ai">${esc(m.t)}${m.tr?`<div class="btr">${esc(m.tr)}</div>`:""}<div class="btools"><button data-a="tr" data-i="${i}">${m.tr?"Çeviriyi gizle":"Çevir"}</button><button data-a="say" data-i="${i}">🔊</button></div></div>`).join("")+(busy?`<div class="bub ai mut">yazıyor…</div>`:"");
+      c.scrollTop=c.scrollHeight;
+      c.querySelectorAll("button[data-a]").forEach(b=>b.onclick=async()=>{const m=hist()[+b.dataset.i];if(b.dataset.a==="say"){speak(m.t,.95);return}
+        if(m.tr){delete m.tr;save();draw();return}try{m.tr=(await gem(`Übersetze ins ${EXL}. Antworte nur mit der Übersetzung:\n\n${m.t}`,{temp:.2})).trim();save();draw()}catch(e){toast(gemErr(e))}})};
+    const send=async()=>{const t0=$("#aiIn").value.trim();if(!t0||busy)return;const h=hist();h.push({r:"me",t:t0});$("#aiIn").value="";busy=true;draw();
+      const s=cur(),desc=s.id==="custom"?($("#aiCu").value.trim()||"Ein freundlicher Gesprächspartner im Alltag."):s.d;
+      const tr=h.slice(-24).map(m=>(m.r==="me"?"Lernende/r: ":"Du: ")+m.t).join("\n");
+      const p=`Du spielst eine Rolle in einem Deutsch-Übungsgespräch. Die lernende Person spricht ${EXL} als Erklärungssprache und bereitet sich auf die Prüfung Niveau ${lvl} vor.
+Rolle/Situation: ${desc}
+Regeln: Bleib in der Rolle. Antworte natürlich auf Deutsch, passend zu ${lvl}, 1–4 kurze Sätze, oft mit einer Rückfrage. Keine sexuellen, gewalttätigen oder beleidigenden Inhalte.
+${$("#aiCorr").checked?`Prüfe die LETZTE Nachricht der lernenden Person auf Fehler (Grammatik, Wortstellung, Wortwahl, Rechtschreibung, Großschreibung). Erkläre sie kurz auf ${EXL} und gib die korrigierte deutsche Version. Ist sie fehlerfrei: "ok": true und ein kurzes Lob auf ${EXL}.`:`Korrigiere nichts: "correction": "", "ok": true.`}
+Gespräch:
+${tr}
+Antworte NUR mit JSON: {"reply":"...","ok":true,"correction":"..."}`;
+      try{const r=await gem(p,{json:true});const me=h[h.length-1];me.c=String(r.correction||"").trim();me.ok=!!r.ok;h.push({r:"ai",t:String(r.reply||"…").trim()});logAns("aichat","aichat|"+sc,{tr:s.n,en:s.n},!!r.ok,t0,"",{tr:me.c,en:me.c})}
+      catch(e){h.pop();$("#aiIn").value=t0;toast(gemErr(e))}busy=false;save();draw()};
+    $("#aiSend").onclick=send;$("#aiIn").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send()}});
+    let armed=0;$("#aiReset").onclick=()=>{if(!armed){armed=1;$("#aiReset").textContent=t("sure");return}delete chats[sc];save();route()};
+    drawS();draw();return}
+  if(tab==="ex"){let EX=ld("aiEx",null);
+    box.innerHTML=`<div class="card"><div class="grid g2"><div><label class="small mut" for="aiTop">Konu</label><select id="aiTop">${["Karışık (sınav tarzı)"].concat(Object.keys(gens()).map(topicName)).concat(["Wortschatz: Arbeit","Wortschatz: Wohnen und Behörden","Wortschatz: Gesundheit","Redemittel für E-Mails"]).map(x=>`<option>${esc(x)}</option>`).join("")}</select></div>
+      <div><label class="small mut" for="aiTy">Tür</label><select id="aiTy"><option value="mc">Çoktan seçmeli</option><option value="gap">Boşluk doldurma (yazarak)</option><option value="trans">Çeviri → Almanca</option><option value="transform">Cümle dönüştürme</option><option value="vocab">Kelime</option></select></div></div>
+      <input id="aiFree" placeholder="Ya da kendi konunu yaz: ör. Präpositionen mit Dativ" style="margin-top:10px"><div class="row" style="margin-top:10px"><button class="b pri" id="aiGo">8 soruluk set üret</button><span class="small mut" id="aiSt"></span></div></div><div class="card" id="aiExB" hidden></div>`;
+    const drawEx=()=>{const b=$("#aiExB");if(!EX){b.hidden=true;return}b.hidden=false;const ok=EX.items.filter((x,i)=>EX.ans[i]&&EX.ans[i].ok).length;
+      b.innerHTML=`<div class="row between"><b>${esc(EX.title)}</b><span class="small mut">${ok}/${EX.items.length}</span></div>`+EX.items.map((it,i)=>{const a=EX.ans[i],op=Array.isArray(it.options)&&it.options.length?it.options:null;
+        return `<div class="qa"><p class="q" style="font-size:17px">${i+1}. ${esc(it.q)}</p>${op?`<div class="opts long">${op.map((o,j)=>`<button class="opt ${a?(o===it.answer?"ok":a.g===o?"no":""):""}" data-i="${i}" data-j="${j}" ${a?"disabled":""}>${esc(o)}</button>`).join("")}</div>`:`<div class="row"><input type="text" id="aiA${i}" ${a?"disabled":""} value="${a?esc(a.g):""}" style="flex:1 1 200px" autocapitalize="off"><button class="b" data-c="${i}" ${a?"disabled":""}>${t("check")}</button></div>`}
+        ${a?`<div class="fb ${a.ok?"ok":"no"}"><b>${a.ok?"✓":t("rightAns")+": "+esc(it.answer)}</b><small>${esc(it.explain||"")}</small></div>`:""}</div>`}).join("")+`<button class="b pri" id="aiNew" style="margin-top:10px">Yeni set üret</button>`;
+      b.querySelectorAll(".opt").forEach(x=>x.onclick=()=>{const i=+x.dataset.i,it=EX.items[i],g=it.options[+x.dataset.j];EX.ans[i]={g,ok:g===it.answer};logAns("aiex","aiex|"+it.q,{tr:EX.title,en:EX.title},g===it.answer,g,it.answer,{tr:it.explain||"",en:it.explain||""});sv("aiEx",EX);drawEx()});
+      b.querySelectorAll("button[data-c]").forEach(x=>x.onclick=()=>{const i=+x.dataset.c,it=EX.items[i],g=$("#aiA"+i).value;if(!g.trim())return;const ok=String(it.answer).split(/\s*\/\s*/).some(a=>norm(a)===norm(g));EX.ans[i]={g,ok};logAns("aiex","aiex|"+it.q,{tr:EX.title,en:EX.title},ok,g,it.answer,{tr:it.explain||"",en:it.explain||""});sv("aiEx",EX);drawEx()});
+      $("#aiNew").onclick=go};
+    const go=async()=>{const topic=$("#aiFree").value.trim()||$("#aiTop").value,ty=$("#aiTy").value;$("#aiGo").disabled=true;$("#aiSt").textContent="Hazırlanıyor…";
+      try{const r=await gem(`Erstelle 8 abwechslungsreiche Deutsch-Übungsaufgaben (Niveau ${lvl}, Goethe/telc-Vorbereitung). Thema: ${topic}. Typ: ${AIEX[ty]}. Jede Aufgabe hat "explain": kurze Regel-Erklärung auf ${EXL}. Prüfe, dass jede Antwort eindeutig richtig ist.
+Antworte NUR mit JSON: {"title":"...","items":[{"q":"...","options":["..","..",".."],"answer":"...","explain":"..."}]}`,{json:true,temp:.9});
+        if(!r||!Array.isArray(r.items)||!r.items.length)throw{code:"empty"};EX={title:r.title||topic,items:r.items.slice(0,10),ans:{}};sv("aiEx",EX);drawEx();$("#aiSt").textContent=""}
+      catch(e){$("#aiSt").textContent=gemErr(e)}$("#aiGo").disabled=false};
+    $("#aiGo").onclick=go;drawEx();return}
+  if(tab==="write"){box.innerHTML=`<div class="card"><div class="grid g2"><div><label class="small mut" for="aiWt">Metin türü</label><select id="aiWt">${P.W.map(w=>`<option>${esc(w.t)}</option>`).join("")}<option>Freier Text</option></select></div><div><label class="small mut" for="aiWk">Görev (isteğe bağlı)</label><input id="aiWk" placeholder="ör. Party absagen"></div></div>
+      <textarea id="aiWx" rows="9" style="margin-top:10px" placeholder="Almanca metnini yaz…">${esc(ld("aiWtxt",""))}</textarea><div class="row" style="margin-top:10px"><button class="b pri" id="aiWg">Düzelt ve puanla</button><span class="small mut" id="aiWs"></span></div></div><div class="card" id="aiWo" hidden><div class="text" id="aiWr" style="background:none;padding:0"></div></div>`;
+    $("#aiWx").oninput=()=>sv("aiWtxt",$("#aiWx").value);
+    $("#aiWg").onclick=async()=>{const x=$("#aiWx").value.trim();if((x.match(/\S+/g)||[]).length<8){$("#aiWs").textContent=t("writeMore");return}
+      const task=P.W.find(w=>w.t===$("#aiWt").value);$("#aiWo").hidden=false;$("#aiWr").textContent="Gemini metnini okuyor…";$("#aiWg").disabled=true;
+      try{const r=await gem(`Du bist erfahrene/r Goethe/telc-Prüfer/in. Bewerte und korrigiere diesen Text (Zielniveau ${lvl}). Erklärungssprache: ${EXL}.
+Texttyp: ${$("#aiWt").value}${task?`\nAufgabe: ${task.task}\nInhaltspunkte: ${task.pts.join(" | ")}`:""}${$("#aiWk").value.trim()?`\nZusatz: ${$("#aiWk").value.trim()}`:""}
+TEXT:
+${x}
+Schreibe auf ${EXL} (Korrekturen auf Deutsch), einfacher Text ohne Markdown-Zeichen, in diesen Abschnitten:
+PUNKTE: x/100 (Bestehen ab 60) + ein Satz Gesamturteil
+1) INHALT UND AUFGABE
+2) KOMMUNIKATION UND STIL (Anrede, Gruß, du/Sie, Aufbau, Konnektoren)
+3) FEHLER: die wichtigsten 6–12, je Zeile: falsch → richtig (kurze Regel)
+4) KORRIGIERTER TEXT
+5) TIPPS: 3 konkrete Tipps und 3 nützliche Redemittel`,{temp:.3});$("#aiWr").textContent=r;const sc=+(r.match(/(\d{1,3})\s*\/\s*100/)||[])[1];logAns("write","aiwrite|"+Date.now(),{tr:$("#aiWt").value,en:$("#aiWt").value},sc>=60,(sc||"?")+"%","",{tr:"",en:""})}
+      catch(e){$("#aiWr").textContent=gemErr(e)}$("#aiWg").disabled=false};return}
+  /* hikâye */
+  let LIB=ld("aiLib",[]),cur=LIB[0]||null;
+  box.innerHTML=`<div class="card"><div class="grid g2"><div><label class="small mut" for="aiSt2">Konu (isteğe bağlı)</label><input id="aiSt2" placeholder="ör. Arbeit, Liebe, Reise, Behörde"></div><div><label class="small mut" for="aiLen">Uzunluk</label><select id="aiLen"><option value="120">Kısa</option><option value="200" selected>Orta</option><option value="300">Uzun</option></select></div></div>
+    <div class="row" style="margin-top:10px"><button class="b pri" id="aiSg">Yeni hikâye yaz</button><span class="small mut" id="aiSs"></span></div></div><div class="card" id="aiSb" hidden></div><div class="card"><h3 style="margin-top:0">Hikâye kitaplığım</h3><div id="aiLibB" class="lvchips"></div></div>`;
+  const drawSt=()=>{const b=$("#aiSb");if(!cur){b.hidden=true;return}b.hidden=false;const st=cur;
+    b.innerHTML=`<div class="row between"><h2 style="margin:0" dir="ltr">${esc(st.title)}</h2><span class="pill">${esc(st.lv)}</span></div><div class="text" dir="ltr" style="margin-top:10px;font-size:17px">${esc(st.text)}</div>
+     ${st.words.length?`<details style="margin-top:10px"><summary style="cursor:pointer;font-weight:700">📖 ${t("keyWords")}</summary>${st.words.map(w=>`<div class="qa"><b dir="ltr">${esc(w[0])}</b> <span class="mut">— ${esc(w[1])}</span></div>`).join("")}</details>`:""}
+     ${st.questions.map((q,i)=>{const a=st.ans[i];return `<div class="qa"><p class="q" style="font-size:17px" dir="ltr">${i+1}. ${esc(q.q)}</p><div class="opts long" dir="ltr">${(q.options||[]).map((o,j)=>`<button class="opt ${a!=null?(j===q.answer?"ok":a===j?"no":""):""}" data-i="${i}" data-j="${j}" ${a!=null?"disabled":""}>${esc(o)}</button>`).join("")}</div></div>`}).join("")}`;
+    b.querySelectorAll(".opt").forEach(x=>x.onclick=()=>{const i=+x.dataset.i,j=+x.dataset.j;st.ans[i]=j;logAns("story","aistory|"+st.id+"|"+i,{tr:st.title,en:st.title},j===st.questions[i].answer,st.questions[i].options[j],st.questions[i].options[st.questions[i].answer],{tr:"",en:""});sv("aiLib",LIB);drawSt();drawL()})};
+  const drawL=()=>{const L=$("#aiLibB");L.innerHTML=LIB.length?LIB.map(s=>`<button class="lvchip" data-id="${s.id}" style="cursor:pointer;${cur&&cur.id===s.id?"border-color:var(--acc)":""}">${Object.keys(s.ans).length===s.questions.length&&s.questions.length?"✓ ":""}${esc(s.title)} · ${esc(s.lv)}</button>`).join(""):`<span class="small mut">Ürettiğin hikâyeler burada birikir.</span>`;
+    L.querySelectorAll("button").forEach(x=>x.onclick=()=>{cur=LIB.find(s=>s.id===+x.dataset.id);drawSt();drawL();window.scrollTo(0,0)})};
+  $("#aiSg").onclick=async()=>{$("#aiSg").disabled=true;$("#aiSs").textContent="Yazılıyor…";const topic=$("#aiSt2").value.trim(),seen=LIB.slice(0,15).map(s=>s.title).concat((window.STORIES_DE||[]).map(s=>s.t)).slice(0,45).join("; ");
+    try{const r=await gem(`Schreibe eine neue, interessante kurze Geschichte auf Deutsch (Niveau ${lvl}, Prüfungsvorbereitung), etwa ${$("#aiLen").value} Wörter, Alltag in Deutschland, mit natürlichen Dialogen.${topic?` Thema: ${topic}.`:" Wähle ein abwechslungsreiches Thema."} Nicht wiederholen: ${seen}.
+Dazu 8 wichtige Wörter (Nomen mit Artikel) mit Bedeutung auf ${EXL}, und 5 Verständnisfragen auf Deutsch mit je 3 Optionen ("answer" = Index der richtigen Option).
+Antworte NUR mit JSON: {"title":"...","text":"...","words":[["der Termin","..."]],"questions":[{"q":"...","options":["..","..",".."],"answer":0}]}`,{json:true,temp:1});
+      if(!r||!r.text)throw{code:"empty"};cur={id:Date.now(),lv:lvl,title:r.title||"Geschichte",text:r.text,words:Array.isArray(r.words)?r.words:[],questions:Array.isArray(r.questions)?r.questions.filter(q=>Array.isArray(q.options)&&q.options.length>=2):[],ans:{}};
+      LIB.unshift(cur);LIB=LIB.slice(0,60);sv("aiLib",LIB);drawSt();drawL();$("#aiSs").textContent=""}catch(e){$("#aiSs").textContent=gemErr(e)}$("#aiSg").disabled=false};
+  drawSt();drawL()};
 VIEWS.story=el=>{if(!hasStories()){location.hash="home";return}const tdk=today(),ti=storyIdx(tdk);let sel=+(location.hash.split("/")[1]??ti);if(!(sel>=0&&sel<STORIES_DE.length))sel=ti;
   const S=STORIES_DE[sel],readSet=ld("storiesRead",[]);
   const past=[...Array(7)].map((_,i)=>{const d=new Date(Date.now()-i*864e5);return storyIdx(dkOf(d))});
@@ -480,11 +597,16 @@ VIEWS.settings=el=>{
   <h3 style="margin-top:0">${t("uiLang")}</h3><div class="seg" id="sU">${UI_LANGS.map(([c,f,n])=>`<button data-v="${c}">${f} ${n}</button>`).join("")}</div>
   <h3>${t("examDate")}</h3><input type="date" id="sD" value="${esc(SET.examDate||"")}" style="max-width:220px">
   <h3>${t("dailyGoal")}</h3><div class="seg" id="sG">${[15,30,45,60].map(n=>`<button data-v="${n}">${n}</button>`).join("")}</div>
+  <h3>🤖 Yapay zekâ (Gemini)</h3><p class="small mut" style="margin-top:0">Anahtar sadece bu cihazda saklanır, kimseyle paylaşılmaz. Ücretsiz anahtar: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> → "Create API key" → kopyala, buraya yapıştır.</p>
+  <div class="row"><input type="password" id="gK" placeholder="AIza…" value="${hasAI()?"••••••••••••":""}" style="flex:1 1 220px" autocomplete="off"><button class="b pri" id="gS">Kaydet ve test et</button>${hasAI()?`<button class="b" id="gD">Sil</button>`:""}</div><p class="small" id="gI" style="margin:6px 0 0">${hasAI()?"✓ Anahtar kayıtlı · Model: "+esc(gl("gemmodel","otomatik")):""}</p>
   <h3>🔊 ${t("voiceTest")}</h3><div class="row"><button class="b" id="sV">▶ ${t("voiceTest")}</button><span class="small mut" id="sVi"></span></div><p class="small mut">${t("voiceHelp")}</p>
   <h3>${t("install")}</h3><p class="small mut">${t("installHint")}</p>${shareRow()}
   <h3>${t("settingsData")}</h3><p class="small mut">${t("offlineOk")}</p><div class="row"><button class="b" id="sE">⬇ ${t("export")}</button><label class="b">⬆ ${t("import")}<input type="file" id="sI" accept=".json,application/json" hidden></label></div></div>`;
   seg($("#sL"),SET.lang,v=>{SET.lang=v;gs("settings",SET);reloadLang();shell();route()});seg($("#sU"),SET.ui,v=>{SET.ui=v;gs("settings",SET);reloadLang();shell();route()});seg($("#sG"),String(SET.goal),v=>{SET.goal=+v;gs("settings",SET);route()});
   bindShare();
+  $("#gS").onclick=async()=>{const v=$("#gK").value.trim();if(v&&!/^•+$/.test(v))gs("gemkey",v);if(!hasAI()){$("#gI").textContent="Önce anahtarı yapıştır.";return}
+    $("#gI").textContent="Test ediliyor…";try{const r=await gem("Antworte nur mit: Hallo!",{temp:0});$("#gI").textContent="✓ Çalışıyor ("+gl("gemmodel","")+"): "+r.trim().slice(0,40);shell()}catch(e){$("#gI").textContent="⚠ "+gemErr(e)}};
+  const gD=$("#gD");if(gD)gD.onclick=()=>{localStorage.removeItem("dk_gemkey");localStorage.removeItem("dk_gemmodel");shell();route()};
   $("#sD").onchange=e=>{SET.examDate=e.target.value;gs("settings",SET);toast("✓")};
   $("#sV").onclick=()=>{const txt=SET.lang==="de"?"Hallo! Das ist ein Test. Hörst du mich?":"Hello! This is a test. Can you hear me?";const af=window.AUDIO&&window.AUDIO[SET.lang]&&window.AUDIO[SET.lang].has(ahash(txt));loadV();const v=findVoice();$("#sVi").textContent=af?"✓ 🎧 MP3":v?`✓ ${v.name} (${v.lang})`:`⚠ ${t("voiceMissing")} (${voices.length})`;speak(txt)};
   $("#sE").onclick=()=>{const o={};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k.startsWith("dk_"))o[k]=localStorage.getItem(k)}const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(o)],{type:"application/json"}));a.download="dil-kocu-yedek-"+today()+".json";document.body.appendChild(a);a.click();a.remove()};
