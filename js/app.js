@@ -1,7 +1,7 @@
 (function(){
 const {rnd,shuf,cap}=window.U;
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
-const APP_VER="2026.12.16-28";
+const APP_VER="2026.12.16-29";
 const $s=s=>document.querySelector(s)||document.createElement("div");
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
@@ -90,17 +90,17 @@ const MODS_F=()=>["msg","coach","ai"].concat(MODS_ALL).filter(m=>(m!=="story"||h
 const LANGNAME={tr:"Türkisch",en:"Englisch",de:"Deutsch (einfach)",ar:"Arabisch",uk:"Ukrainisch",ru:"Russisch",fa:"Persisch",es:"Spanisch"};
 /* anahtarın erişebildiği modelleri Google'dan sor, en uygun "flash" modellerini sırala */
 async function gemModels(key,force){const c=gl("gemlist",null);if(!force&&c&&Date.now()-c.t<3*864e5&&c.m.length)return c.m;
-  let all=[],tok="";for(let k=0;k<5;k++){let r,d;try{r=await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200"+(tok?"&pageToken="+encodeURIComponent(tok):""),{headers:{"x-goog-api-key":key}})}catch(e){break}if(r.status===401||r.status===403)throw{code:"key"};if(!r.ok)break;try{d=await r.json()}catch(e){break}all=all.concat(d.models||[]);tok=d.nextPageToken;if(!tok)break}
+  let all=[],tok="";for(let k=0;k<5;k++){let r,d;try{r=await tfetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200"+(tok?"&pageToken="+encodeURIComponent(tok):""),{headers:{"x-goog-api-key":key}})}catch(e){break}if(r.status===401||r.status===403)throw{code:"key"};if(!r.ok)break;try{d=await r.json()}catch(e){break}all=all.concat(d.models||[]);tok=d.nextPageToken;if(!tok)break}
   const sc=n=>{const v=parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/)||[])[1]||0);return v*10+(/flash/.test(n)?5:0)-(/lite/.test(n)?3:0)-(/pro/.test(n)?4:0)-(/preview|exp/.test(n)?1:0)+(/latest/.test(n)?2:0)};
   const m=all.filter(x=>(x.supportedGenerationMethods||[]).includes("generateContent")).map(x=>String(x.name||"").replace(/^models\//,"")).filter(n=>/^gemini/.test(n)&&!/embed|image|tts|audio|live|vision|aqa|imagen|veo|learnlm|robotics|computer|thinking-exp|native/.test(n)).sort((a,b)=>sc(b)-sc(a));
   gs("gemlist",{t:Date.now(),m});return m}
 async function gemGoogle(prompt,opt={},retry){const key=gl("gemkey","");if(!key)throw{code:"nokey"};
   let found=[];try{found=(await gemModels(key,retry)).slice(0,5)}catch(e){if(e&&e.code==="key")throw e}
   const models=[...new Set([gl("gemmodel",""),...found,"gemini-flash-latest","gemini-2.5-flash","gemini-2.5-flash-lite"].filter(Boolean))].slice(0,7);let last=null,n404=0;
-  for(const m of models){let r;const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),opt.timeout||35000);if(opt.signal)opt.signal.addEventListener("abort",()=>ac.abort());
+  for(const m of models){if(opt.deadline&&Date.now()>opt.deadline){last=last||{code:"timeout",detail:"süre doldu"};break}let r;const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),opt.timeout||25000);if(opt.signal)opt.signal.addEventListener("abort",()=>ac.abort());
     try{r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`,{method:"POST",signal:ac.signal,headers:{"Content-Type":"application/json","x-goog-api-key":key},
-      body:JSON.stringify({contents:opt.contents||[{role:"user",parts:[{text:prompt}]}],generationConfig:Object.assign({temperature:opt.temp??.8},opt.json?{responseMimeType:"application/json"}:{})})})}
-    catch(e){clearTimeout(tm);if(opt.signal&&opt.signal.aborted)throw{code:"cancelled"};if(!navigator.onLine)throw{code:"offline"};last={code:ac.signal.aborted?"timeout":"net",detail:m+": "+((e&&e.message)||e)};continue}
+      body:JSON.stringify({contents:opt.contents||[{role:"user",parts:[{text:prompt}]}],generationConfig:Object.assign({temperature:opt.temp??.8},opt.json?{responseMimeType:"application/json"}:{},/2\.5-flash/.test(m)?{thinkingConfig:{thinkingBudget:0}}:{})})})}
+    catch(e){clearTimeout(tm);if(opt.signal&&opt.signal.aborted)throw{code:"cancelled"};if(!navigator.onLine)throw{code:"offline"};last={code:ac.signal.aborted?"timeout":"net",detail:m+": "+(ac.signal.aborted?"cevap gelmedi":((e&&e.message)||e))};if(last.code==="timeout")break;continue}
     let d={};try{d=await r.json()}catch(e){}clearTimeout(tm);const msg=(d.error&&d.error.message)||"";
     if(r.status===404){n404++;last={code:"model",detail:m+": 404"};if(m===gl("gemmodel",""))localStorage.removeItem("dk_gemmodel");continue}
     if(r.status===429){last={code:"quota",detail:m+": "+msg.slice(0,140)};continue}
@@ -127,7 +127,7 @@ const hasAI=()=>provKeys().length>0;
 const aiNow=()=>{const p=PROV.find(x=>x.id===gl("lastprov","")&&gl(x.key,""))||provKeys()[0];return p?p.n+" · "+((p.id==="gemini"?gl("gemmodel",""):gl("m_"+p.id,""))||"otomatik"):""};
 function parseJ(txt){const s=String(txt).replace(/^```(?:json)?\s*/i,"").replace(/```\s*$/,"").trim();try{return JSON.parse(s)}catch(e){const a=s.indexOf("{"),b=s.lastIndexOf("}");try{if(a>=0&&b>a)return JSON.parse(s.slice(a,b+1))}catch(e2){}}return null}
 async function oaModels(p,key,force){const c=gl("ml_"+p.id,null);if(!force&&c&&Date.now()-c.t<3*864e5&&c.m.length)return c.m;
-  let r;try{r=await fetch(p.base+"/models",{headers:{Authorization:"Bearer "+key}})}catch(e){return p.def}
+  let r;try{r=await tfetch(p.base+"/models",{headers:{Authorization:"Bearer "+key}})}catch(e){return p.def}
   if(r.status===401)throw{code:"key",detail:p.id+": 401"};if(!r.ok)return p.def;
   const d=await r.json().catch(()=>({}));let ids=(d.data||[]).map(x=>x.id).filter(Boolean);if(p.freeOnly)ids=ids.filter(i=>/:free$/.test(i));
   ids=ids.filter(i=>!/whisper|tts|embed|image|dall|audio|realtime|moderation|transcribe|search|guard|vision|computer|codex|distil|nano/.test(i));
@@ -136,11 +136,11 @@ async function oaModels(p,key,force){const c=gl("ml_"+p.id,null);if(!force&&c&&D
 async function oaCall(p,prompt,opt={}){const key=gl(p.key,"");if(!key)throw{code:"nokey"};
   let found=p.def;try{found=await oaModels(p,key)}catch(e){if(e&&e.code==="key")throw e}
   const models=[...new Set([gl("m_"+p.id,""),...found,...p.def].filter(Boolean))].slice(0,4);let last=null;
-  for(const m of models){const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),opt.timeout||40000);if(opt.signal)opt.signal.addEventListener("abort",()=>ac.abort());
+  for(const m of models){if(opt.deadline&&Date.now()>opt.deadline){last=last||{code:"timeout",detail:"süre doldu"};break}const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),opt.timeout||25000);if(opt.signal)opt.signal.addEventListener("abort",()=>ac.abort());
     const body={model:m,messages:[{role:"user",content:prompt}]};if(!(p.id==="openai"&&/^(gpt-5|o\d)/.test(m)))body.temperature=Math.min(1,opt.temp??.8);if(opt.json&&p.json)body.response_format={type:"json_object"};
     const h={"Content-Type":"application/json",Authorization:"Bearer "+key};if(p.id==="openrouter"){h["HTTP-Referer"]=location.origin;h["X-Title"]="Dil Kocu"}
     let r;try{r=await fetch(p.base+"/chat/completions",{method:"POST",signal:ac.signal,headers:h,body:JSON.stringify(body)})}
-    catch(e){clearTimeout(tm);if(opt.signal&&opt.signal.aborted)throw{code:"cancelled"};if(!navigator.onLine)throw{code:"offline"};last={code:ac.signal.aborted?"timeout":"net",detail:m};continue}
+    catch(e){clearTimeout(tm);if(opt.signal&&opt.signal.aborted)throw{code:"cancelled"};if(!navigator.onLine)throw{code:"offline"};last={code:ac.signal.aborted?"timeout":"net",detail:m+(ac.signal.aborted?": cevap gelmedi":"")};if(last.code==="timeout")break;continue}
     let d={};try{d=await r.json()}catch(e){}clearTimeout(tm);const msg=String((d.error&&(d.error.message||d.error))||"");
     if(r.status===401||(r.status===403&&/key|auth|permission|credential/i.test(msg)))throw{code:"key",detail:p.id+": "+msg.slice(0,140)};
     if(r.status===429||r.status===402){last={code:"quota",detail:m+": "+msg.slice(0,120)};continue}
@@ -151,8 +151,11 @@ async function oaCall(p,prompt,opt={}){const key=gl(p.key,"");if(!key)throw{code
     if(opt.json){const j=parseJ(txt);if(j)return j;last={code:"bad",detail:m+": JSON"};continue}
     return txt}
   throw last||{code:"server"}}
-async function gem(prompt,opt={}){const ps=provKeys();if(!ps.length)throw{code:"nokey"};const pref=gl("lastprov","");ps.sort((a,b)=>(b.id===pref)-(a.id===pref));let last=null;const errs=[];
-  for(const p of ps){try{const r=p.id==="gemini"?await gemGoogle(prompt,opt):await oaCall(p,prompt,opt);if(pref!==p.id)gs("lastprov",p.id);return r}
+const tfetch=(u,o={},ms=8000)=>{const ac=new AbortController(),t=setTimeout(()=>ac.abort(),ms);return fetch(u,Object.assign({},o,{signal:ac.signal})).finally(()=>clearTimeout(t))};
+const withTimeout=(pr,ms)=>Promise.race([pr,new Promise((_,j)=>setTimeout(()=>j({code:"timeout",detail:"cevap gelmedi"}),ms))]);
+const SPEED=["groq","gemini","openrouter","openai"];
+async function gem(prompt,opt={}){const ps=provKeys();if(!ps.length)throw{code:"nokey"};const pref=gl("lastprov","");ps.sort((a,b)=>((b.id===pref)-(a.id===pref))||(SPEED.indexOf(a.id)-SPEED.indexOf(b.id)));let last=null;const errs=[];
+  for(const p of ps){if(opt.onTry)try{opt.onTry(p)}catch(e){}const sub=Object.assign({},opt,{deadline:Date.now()+(opt.timeout?opt.timeout*1.5:40000)});try{const r=await withTimeout(p.id==="gemini"?gemGoogle(prompt,sub):oaCall(p,prompt,sub),(sub.deadline-Date.now())+8000);if(pref!==p.id)gs("lastprov",p.id);return r}
     catch(e){if(e&&(e.code==="cancelled"||e.code==="offline"))throw e;errs.push(p.n.split(" (")[0]+": "+gemErr(e)+(e&&e.detail?" ("+e.detail+")":""));last=e}}
   throw Object.assign({},last||{code:"server"},{detail:errs.length>1?errs.join(" | "):(last&&last.detail)})}
 const gemErrD=e=>gemErr(e)+(e&&e.detail?" ("+e.detail+")":"");
@@ -670,7 +673,7 @@ VIEWS.settings=el=>{
   $("#gT").onclick=async()=>{const o=$("#gTo");o.hidden=false;const L=[];const w=x=>{L.push(x);o.textContent=L.join("\n")};saveKeys();
     w("Sürüm: "+APP_VER+" · çevrimiçi: "+navigator.onLine);const ps=provKeys();if(!ps.length){w("❌ Hiç anahtar girilmemiş.");return}
     for(const p of ps){const key=gl(p.key,"");w("\n— "+p.n+" — anahtar "+key.slice(0,5)+"…"+key.slice(-4)+" ("+key.length+" karakter)");
-      if(p.id==="gemini"){try{const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200",{headers:{"x-goog-api-key":key}});const d=await r.json().catch(()=>({}));const ms=(d.models||[]).filter(x=>(x.supportedGenerationMethods||[]).includes("generateContent")).map(x=>x.name.replace("models/",""));w("Model listesi: HTTP "+r.status+(d.error?" · "+String(d.error.message).slice(0,160):" · "+ms.length+" model ("+ms.filter(n=>/flash/.test(n)).slice(0,4).join(", ")+")"))}catch(e){w("Model listesi: bağlantı hatası "+(e.message||e))}
+      if(p.id==="gemini"){try{const r=await tfetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200",{headers:{"x-goog-api-key":key}});const d=await r.json().catch(()=>({}));const ms=(d.models||[]).filter(x=>(x.supportedGenerationMethods||[]).includes("generateContent")).map(x=>x.name.replace("models/",""));w("Model listesi: HTTP "+r.status+(d.error?" · "+String(d.error.message).slice(0,160):" · "+ms.length+" model ("+ms.filter(n=>/flash/.test(n)).slice(0,4).join(", ")+")"))}catch(e){w("Model listesi: bağlantı hatası "+(e.message||e))}
         ["dk_gemmodel","dk_gemlist"].forEach(k=>localStorage.removeItem(k))}
       else{["dk_m_"+p.id,"dk_ml_"+p.id].forEach(k=>localStorage.removeItem(k));try{const ms=await oaModels(p,key,true);w("Seçilen modeller: "+ms.slice(0,3).join(", "))}catch(e){w("Model listesi: "+gemErrD(e))}}
       await testProv(p,w)}
@@ -727,7 +730,7 @@ ${mode!=="pro"&&corr?`Prüfe zusätzlich die NEUESTE Nachricht der Person auf Fe
 Chatverlauf (neueste unten):
 ${s.h.slice(-30).map(m=>`[${hhmm(m.ts)}] ${m.r==="me"?"Person":c.name}: ${m.t}`).join("\n")||"(noch leer)"}
 Antworte NUR mit JSON: {"messages":["1 bis 3 kurze Chatnachrichten von ${c.name}"],"mood":"eine von: ${Object.keys(MOODS).join(", ")}","remember":["neue wichtige Fakten über die Person oder eure Pläne, sonst leer lassen"],"ok":true,"correction":""}`}
-async function msgAsk(c,mode){const r=await gem(msgPrompt(c,msgS(c.id),mode,ld("msgCorr",true)),{json:true,temp:1});
+async function msgAsk(c,mode,onTry){const r=await gem(msgPrompt(c,msgS(c.id),mode,ld("msgCorr",true)),{json:true,temp:1,onTry});
   const ms=(Array.isArray(r.messages)?r.messages:[r.messages||r.reply]).map(x=>String(x||"").trim()).filter(Boolean).slice(0,4);if(!ms.length)throw{code:"empty"};
   const s=msgS(c.id);if(MOODS[r.mood])s.mood=r.mood;(Array.isArray(r.remember)?r.remember:[]).forEach(x=>{x=String(x||"").trim();if(x&&x.length<160&&!s.mem.includes(x))s.mem.push(x)});
   return{s,ms,ok:r.ok!==false,corr:String(r.correction||"").trim()}}
@@ -766,7 +769,7 @@ VIEWS.msg=el=>{if(!hasAI()){location.hash="settings";return}const c=MSGC.find(x=
   const send=async()=>{const v=inp.value.trim();if(!v||busy)return;s=msgS(c.id);const me={r:"me",t:v,ts:nowTs()};s.h.push(me);s.lastMe=me.ts;s.last=me.ts;s.pro=0;msgSave(c.id,s);inp.value="";grow();openA=null;draw();
     busy=true;await sleep(700+Math.random()*1100);if(MSG_CUR!==c.id){busy=false;return}$("#mSt").textContent="çevrimiçi";await sleep(400);reply(me.ts)};
   const reply=async ts=>{if(MSG_CUR!==c.id)return;busy=true;{const S=msgS(c.id),m=S.h.find(x=>x.r==="me"&&x.ts===ts);if(m&&m.fail){delete m.fail;msgSave(c.id,S)}}$("#mSt").textContent="yazıyor…";draw();
-    try{const R=await msgAsk(c,"reply");const mm=R.s.h.find(x=>x.r==="me"&&x.ts===ts);if(mm){mm.c=R.corr;mm.ok=R.ok;delete mm.fail}
+    let tries=0;try{const R=await msgAsk(c,"reply",p=>{if(tries++&&MSG_CUR===c.id)$s("#mSt").textContent="yazıyor… ("+p.n.split(" (")[0]+" deneniyor)"});const mm=R.s.h.find(x=>x.r==="me"&&x.ts===ts);if(mm){mm.c=R.corr;mm.ok=R.ok;delete mm.fail}
       logAns("aichat","msg|"+c.id,{tr:"Mesaj: "+c.name,en:"Chat: "+c.name},R.ok,mm?mm.t:"","",{tr:R.corr,en:R.corr});
       const base=R.s.h.length,t0=nowTs();R.ms.forEach((x,i)=>R.s.h.push({r:"ai",t:x,ts:t0+i}));R.s.last=t0;msgSave(c.id,R.s);
       for(let i=0;i<R.ms.length;i++){hideFrom=base+i;busy=true;if(MSG_CUR!==c.id)break;$("#mSt").textContent="yazıyor…";draw();await sleep(Math.min(3200,500+R.ms[i].length*38))}}
@@ -833,13 +836,13 @@ Erstelle:
 4) "focus": 1–3 Themen-Schlüssel NUR aus dieser Liste: ${keys.join(", ")}.
 5) "exercises": 12 neue Übungsaufgaben genau zu den Schwächen und Fehlern (wenn wenig Daten: typische ${lvl}-Prüfungsthemen). Gemischt: Multiple Choice mit genau 3 "options" ODER Lücke mit ___ ohne options. "answer" = Text der richtigen Option bzw. das fehlende Wort; "explain" kurz auf ${L}. Jede Antwort muss eindeutig sein.
 6) "tip": ein konkreter Prüfungstipp auf ${L}.
-Antworte NUR mit JSON: {"summary":"","strengths":[],"weaknesses":[],"plan":[],"focus":[],"exercises":[{"q":"","options":[],"answer":"","explain":""}],"tip":""}`,{json:true,temp:.5});
+Antworte NUR mit JSON: {"summary":"","strengths":[],"weaknesses":[],"plan":[],"focus":[],"exercises":[{"q":"","options":[],"answer":"","explain":""}],"tip":""}`,{json:true,temp:.5,timeout:60000});
     if(!r1||!Array.isArray(r1.exercises))throw{code:"empty"};
     const seen=ld("aiLib",[]).map(s=>s.title).concat((window.STORIES_DE||[]).map(s=>s.t)).slice(0,60).join("; ");
     let r2={};try{r2=await gem(`Erstelle neue Lerninhalte für eine Deutsch-Prüfungsvorbereitung (Niveau ${lvl}), Erklärungssprache ${L}. Schwächen der Person: ${(r1.weaknesses||[]).join("; ")}.
 A) "stories": 2 neue kurze Geschichten (je etwa 170 Wörter, Alltag in Deutschland, mit Dialog, verschiedene Themen, nutze Grammatik aus den Schwächen; nicht diese Titel: ${seen}). Je "words": 6 Paare [deutsches Wort mit Artikel, Bedeutung auf ${L}] und "questions": 4 Verständnisfragen auf Deutsch mit genau 3 "options" und "answer" = Index (0–2).
 B) "words": 10 neue nützliche Prüfungswörter (B1/B2), die NICHT in dieser Liste stehen: ${P.V.map(v=>v.w).join(", ")}. Felder: "a" (der/die/das, bei Verben und Adjektiven "–"), "w" (Wort, Verben im Infinitiv), "p" (Plural ohne Artikel oder ""), "lv" ("B1" oder "B2"), "tr" (Türkisch), "en" (Englisch), "ex" (natürlicher deutscher Beispielsatz), "ex_tr", "ex_en" (Übersetzungen), "perf" (bei Verben Perfekt mit "hat/ist", sonst ""), "em" (ein passendes Emoji).
-Antworte NUR mit JSON: {"stories":[{"title":"","text":"","words":[["",""]],"questions":[{"q":"","options":["","",""],"answer":0}]}],"words":[{"a":"","w":"","p":"","lv":"B1","tr":"","en":"","ex":"","ex_tr":"","ex_en":"","perf":"","em":""}]}`,{json:true,temp:.9})}catch(e){if(e&&e.code==="key")throw e}
+Antworte NUR mit JSON: {"stories":[{"title":"","text":"","words":[["",""]],"questions":[{"q":"","options":["","",""],"answer":0}]}],"words":[{"a":"","w":"","p":"","lv":"B1","tr":"","en":"","ex":"","ex_tr":"","ex_en":"","perf":"","em":""}]}`,{json:true,temp:.9,timeout:60000})}catch(e){if(e&&e.code==="key")throw e}
     const items=r1.exercises.filter(x=>x&&x.q&&x.answer!=null).slice(0,14).map(x=>({q:String(x.q),options:Array.isArray(x.options)&&x.options.length>=2?x.options.map(String):null,answer:String(x.answer),explain:String(x.explain||"")}));
     const stories=(Array.isArray(r2.stories)?r2.stories:[]).filter(s=>s&&s.text).map((s,i)=>({id:nowTs()+i,lv:lvl,title:String(s.title||"Geschichte"),text:String(s.text),words:Array.isArray(s.words)?s.words:[],questions:(s.questions||[]).filter(q=>Array.isArray(q.options)&&q.options.length>=2),ans:{},coach:1}));
     const have=new Set(P.V.map(v=>v.w.toLowerCase()));const words=(Array.isArray(r2.words)?r2.words:[]).filter(w=>w&&w.w&&w.tr&&!have.has(String(w.w).toLowerCase())).slice(0,12).map(w=>({a:["der","die","das"].includes(w.a)?w.a:"–",w:String(w.w),p:String(w.p||""),lv:w.lv==="B2"?"B2":"B1",ph:"",em:String(w.em||""),perf:String(w.perf||""),m:{tr:String(w.tr),en:String(w.en||w.tr)},ex:w.ex?{de:String(w.ex),tr:String(w.ex_tr||""),en:String(w.ex_en||"")}:null,my:"ai"}));
