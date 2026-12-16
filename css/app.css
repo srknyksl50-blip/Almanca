@@ -251,3 +251,11 @@ body.chatmode .main,body.chatmode #view{padding:0!important;margin:0!important;m
 .wa-fail button{align-self:flex-start;border:0;background:#c4001a;color:#fff;border-radius:99px;padding:5px 12px;font-weight:700;cursor:pointer}
 @media (prefers-color-scheme:dark){.wa-fail{background:#3a161b;color:#ffb3bd}}
 .toast{z-index:80!important}
+.wa-av{overflow:hidden}.wa-av img{width:100%;height:100%;object-fit:cover;display:block}
+.wa-avb{background:none;border:0;padding:0;cursor:pointer;border-radius:50%}
+img.mini{width:22px;height:22px;border-radius:50%;object-fit:cover;vertical-align:middle}
+.nban.pic{display:grid;grid-template-columns:44px 1fr;column-gap:10px}.nban.pic img{grid-row:1/3;width:44px;height:44px;border-radius:50%;object-fit:cover;align-self:center}
+.wa-prof{position:fixed;inset:0;z-index:75;background:rgba(0,0,0,.8);display:grid;place-items:center;padding:20px;animation:nb .2s}
+.wa-pc{width:min(88vw,380px);border-radius:16px;overflow:hidden;background:var(--card);color:var(--ink);box-shadow:0 20px 50px rgba(0,0,0,.5)}
+.wa-pc img{width:100%;aspect-ratio:1;object-fit:cover;display:block}
+.wa-pi{display:flex;flex-direction:column;gap:2px;padding:12px 16px}.wa-pi b{font-size:20px}.wa-pi span{color:var(--mut)}
