@@ -1,6 +1,7 @@
 (function(){
 const {rnd,shuf,cap}=window.U;
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const $s=s=>document.querySelector(s)||document.createElement("div");
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
 const norm=s=>String(s).toLowerCase().replace(/[.,!?;:„“"”'’()]/g,"").replace(/\s+/g," ").trim();
@@ -87,14 +88,21 @@ const MODS_F=()=>["msg","coach","ai"].concat(MODS_ALL).filter(m=>(m!=="story"||h
 /* ===== Gemini (sadece anahtarı giren cihazda) ===== */
 const hasAI=()=>!!gl("gemkey","");
 const LANGNAME={tr:"Türkisch",en:"Englisch",de:"Deutsch (einfach)",ar:"Arabisch",uk:"Ukrainisch",ru:"Russisch",fa:"Persisch",es:"Spanisch"};
-async function gem(prompt,opt={}){const key=gl("gemkey","");if(!key)throw{code:"nokey"};
-  const models=[...new Set([gl("gemmodel","")||"gemini-2.5-flash","gemini-2.5-flash","gemini-flash-latest","gemini-2.0-flash","gemini-2.5-flash-lite"])];let last=null;
+/* anahtarın erişebildiği modelleri Google'dan sor, en uygun "flash" modellerini sırala */
+async function gemModels(key,force){const c=gl("gemlist",null);if(!force&&c&&Date.now()-c.t<3*864e5&&c.m.length)return c.m;
+  let all=[],tok="";for(let k=0;k<5;k++){let r,d;try{r=await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200"+(tok?"&pageToken="+encodeURIComponent(tok):""),{headers:{"x-goog-api-key":key}})}catch(e){break}if(r.status===401||r.status===403)throw{code:"key"};if(!r.ok)break;try{d=await r.json()}catch(e){break}all=all.concat(d.models||[]);tok=d.nextPageToken;if(!tok)break}
+  const sc=n=>{const v=parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/)||[])[1]||0);return v*10+(/flash/.test(n)?5:0)-(/lite/.test(n)?3:0)-(/pro/.test(n)?4:0)-(/preview|exp/.test(n)?1:0)+(/latest/.test(n)?2:0)};
+  const m=all.filter(x=>(x.supportedGenerationMethods||[]).includes("generateContent")).map(x=>String(x.name||"").replace(/^models\//,"")).filter(n=>/^gemini/.test(n)&&!/embed|image|tts|audio|live|vision|aqa|imagen|veo|learnlm|robotics|computer|thinking-exp|native/.test(n)).sort((a,b)=>sc(b)-sc(a));
+  gs("gemlist",{t:Date.now(),m});return m}
+async function gem(prompt,opt={},retry){const key=gl("gemkey","");if(!key)throw{code:"nokey"};
+  let found=[];try{found=(await gemModels(key,retry)).slice(0,5)}catch(e){if(e&&e.code==="key")throw e}
+  const models=[...new Set([gl("gemmodel",""),...found,"gemini-flash-latest","gemini-2.5-flash","gemini-2.5-flash-lite"].filter(Boolean))].slice(0,7);let last=null,n404=0;
   for(const m of models){let r;const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),opt.timeout||35000);if(opt.signal)opt.signal.addEventListener("abort",()=>ac.abort());
     try{r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`,{method:"POST",signal:ac.signal,headers:{"Content-Type":"application/json","x-goog-api-key":key},
       body:JSON.stringify({contents:opt.contents||[{role:"user",parts:[{text:prompt}]}],generationConfig:Object.assign({temperature:opt.temp??.8},opt.json?{responseMimeType:"application/json"}:{})})})}
     catch(e){clearTimeout(tm);if(opt.signal&&opt.signal.aborted)throw{code:"cancelled"};if(!navigator.onLine)throw{code:"offline"};last={code:ac.signal.aborted?"timeout":"net",detail:m+": "+((e&&e.message)||e)};continue}
     let d={};try{d=await r.json()}catch(e){}clearTimeout(tm);const msg=(d.error&&d.error.message)||"";
-    if(r.status===404){last={code:"model",detail:m+": 404"};continue}
+    if(r.status===404){n404++;last={code:"model",detail:m+": 404"};if(m===gl("gemmodel",""))localStorage.removeItem("dk_gemmodel");continue}
     if(r.status===429){last={code:"quota",detail:m+": "+msg.slice(0,140)};continue}
     if(r.status===401||r.status===403||(r.status===400&&/API key|API_KEY|PERMISSION|permission/i.test(msg)))throw{code:"key",detail:msg.slice(0,160)};
     if(!r.ok){last={code:r.status===400?"bad":"server",detail:m+": "+r.status+" "+msg.slice(0,140)};continue}
@@ -103,6 +111,7 @@ async function gem(prompt,opt={}){const key=gl("gemkey","");if(!key)throw{code:"
     if(m!==gl("gemmodel",""))gs("gemmodel",m);
     if(opt.json){const s=txt.replace(/^```(?:json)?\s*/i,"").replace(/```\s*$/,"").trim();try{return JSON.parse(s)}catch(e){const a=s.indexOf("{"),b=s.lastIndexOf("}");try{if(a>=0&&b>a)return JSON.parse(s.slice(a,b+1))}catch(e2){}last={code:"bad",detail:m+": JSON"};continue}}
     return txt}
+  if(!retry&&last&&last.code==="model"){localStorage.removeItem("dk_gemlist");return gem(prompt,opt,true)}
   throw last||{code:"server"}}
 const gemErrD=e=>gemErr(e)+(e&&e.detail?" ("+e.detail+")":"");
 const gemErr=e=>({timeout:"Gemini çok geç cevap verdi (zaman aşımı). Tekrar dene.",net:"Gemini’ye ulaşılamadı. İnternetini kontrol edip tekrar dene.",nokey:"Önce Ayarlar'dan Gemini anahtarını gir.",key:"Gemini anahtarı geçersiz ya da yetkisiz. Ayarlar'dan kontrol et.",quota:"Gemini'nin ücretsiz kullanım sınırı doldu. Biraz bekle (genelde 1 dakika, günlük sınırda ertesi gün).",offline:"İnternet bağlantısı yok. Yapay zekâ bölümü internet ister.",cancelled:"Durduruldu.",model:"Gemini modeli bulunamadı.",empty:"Gemini boş cevap verdi, tekrar dene.",safety:"Gemini bu mesajı fazla buldu ve cevap vermedi 🙈 Biraz daha hafif yaz."}[e&&e.code]||"Gemini şu an yanıt veremedi, tekrar dene.");
@@ -292,17 +301,17 @@ Antworte NUR mit JSON: {"reply":"...","ok":true,"correction":"..."}`;
       b.querySelectorAll(".opt").forEach(x=>x.onclick=()=>{const i=+x.dataset.i,it=EX.items[i],g=it.options[+x.dataset.j];EX.ans[i]={g,ok:g===it.answer};logAns("aiex","aiex|"+it.q,{tr:EX.title,en:EX.title},g===it.answer,g,it.answer,{tr:it.explain||"",en:it.explain||""});sv("aiEx",EX);drawEx()});
       b.querySelectorAll("button[data-c]").forEach(x=>x.onclick=()=>{const i=+x.dataset.c,it=EX.items[i],g=$("#aiA"+i).value;if(!g.trim())return;const ok=String(it.answer).split(/\s*\/\s*/).some(a=>norm(a)===norm(g));EX.ans[i]={g,ok};logAns("aiex","aiex|"+it.q,{tr:EX.title,en:EX.title},ok,g,it.answer,{tr:it.explain||"",en:it.explain||""});sv("aiEx",EX);drawEx()});
       $("#aiNew").onclick=go};
-    const go=async()=>{const topic=$("#aiFree").value.trim()||$("#aiTop").value,ty=$("#aiTy").value;$("#aiGo").disabled=true;$("#aiSt").textContent="Hazırlanıyor…";
+    const go=async()=>{const topic=$("#aiFree").value.trim()||$("#aiTop").value,ty=$("#aiTy").value;$s("#aiGo").disabled=true;$s("#aiSt").textContent="Hazırlanıyor…";
       try{const r=await gem(`Erstelle 8 abwechslungsreiche Deutsch-Übungsaufgaben (Niveau ${lvl}, Goethe/telc-Vorbereitung). Thema: ${topic}. Typ: ${AIEX[ty]}. Jede Aufgabe hat "explain": kurze Regel-Erklärung auf ${EXL}. Prüfe, dass jede Antwort eindeutig richtig ist.
 Antworte NUR mit JSON: {"title":"...","items":[{"q":"...","options":["..","..",".."],"answer":"...","explain":"..."}]}`,{json:true,temp:.9});
-        if(!r||!Array.isArray(r.items)||!r.items.length)throw{code:"empty"};EX={title:r.title||topic,items:r.items.slice(0,10),ans:{}};sv("aiEx",EX);drawEx();$("#aiSt").textContent=""}
-      catch(e){$("#aiSt").textContent=gemErr(e)}$("#aiGo").disabled=false};
-    $("#aiGo").onclick=go;drawEx();return}
+        if(!r||!Array.isArray(r.items)||!r.items.length)throw{code:"empty"};EX={title:r.title||topic,items:r.items.slice(0,10),ans:{}};sv("aiEx",EX);drawEx();$s("#aiSt").textContent=""}
+      catch(e){$s("#aiSt").textContent=gemErr(e)}$s("#aiGo").disabled=false};
+    $s("#aiGo").onclick=go;drawEx();return}
   if(tab==="write"){box.innerHTML=`<div class="card"><div class="grid g2"><div><label class="small mut" for="aiWt">Metin türü</label><select id="aiWt">${P.W.map(w=>`<option>${esc(w.t)}</option>`).join("")}<option>Freier Text</option></select></div><div><label class="small mut" for="aiWk">Görev (isteğe bağlı)</label><input id="aiWk" placeholder="ör. Party absagen"></div></div>
       <textarea id="aiWx" rows="9" style="margin-top:10px" placeholder="Almanca metnini yaz…">${esc(ld("aiWtxt",""))}</textarea><div class="row" style="margin-top:10px"><button class="b pri" id="aiWg">Düzelt ve puanla</button><span class="small mut" id="aiWs"></span></div></div><div class="card" id="aiWo" hidden><div class="text" id="aiWr" style="background:none;padding:0"></div></div>`;
     $("#aiWx").oninput=()=>sv("aiWtxt",$("#aiWx").value);
-    $("#aiWg").onclick=async()=>{const x=$("#aiWx").value.trim();if((x.match(/\S+/g)||[]).length<8){$("#aiWs").textContent=t("writeMore");return}
-      const task=P.W.find(w=>w.t===$("#aiWt").value);$("#aiWo").hidden=false;$("#aiWr").textContent="Gemini metnini okuyor…";$("#aiWg").disabled=true;
+    $s("#aiWg").onclick=async()=>{const x=$("#aiWx").value.trim();if((x.match(/\S+/g)||[]).length<8){$s("#aiWs").textContent=t("writeMore");return}
+      const task=P.W.find(w=>w.t===$("#aiWt").value);$s("#aiWo").hidden=false;$s("#aiWr").textContent="Gemini metnini okuyor…";$s("#aiWg").disabled=true;
       try{const r=await gem(`Du bist erfahrene/r Goethe/telc-Prüfer/in. Bewerte und korrigiere diesen Text (Zielniveau ${lvl}). Erklärungssprache: ${EXL}.
 Texttyp: ${$("#aiWt").value}${task?`\nAufgabe: ${task.task}\nInhaltspunkte: ${task.pts.join(" | ")}`:""}${$("#aiWk").value.trim()?`\nZusatz: ${$("#aiWk").value.trim()}`:""}
 TEXT:
@@ -313,8 +322,8 @@ PUNKTE: x/100 (Bestehen ab 60) + ein Satz Gesamturteil
 2) KOMMUNIKATION UND STIL (Anrede, Gruß, du/Sie, Aufbau, Konnektoren)
 3) FEHLER: die wichtigsten 6–12, je Zeile: falsch → richtig (kurze Regel)
 4) KORRIGIERTER TEXT
-5) TIPPS: 3 konkrete Tipps und 3 nützliche Redemittel`,{temp:.3});$("#aiWr").textContent=r;const sc=+(r.match(/(\d{1,3})\s*\/\s*100/)||[])[1];logAns("write","aiwrite|"+Date.now(),{tr:$("#aiWt").value,en:$("#aiWt").value},sc>=60,(sc||"?")+"%","",{tr:"",en:""})}
-      catch(e){$("#aiWr").textContent=gemErr(e)}$("#aiWg").disabled=false};return}
+5) TIPPS: 3 konkrete Tipps und 3 nützliche Redemittel`,{temp:.3});$s("#aiWr").textContent=r;const sc=+(r.match(/(\d{1,3})\s*\/\s*100/)||[])[1];logAns("write","aiwrite|"+Date.now(),{tr:$("#aiWt").value,en:$("#aiWt").value},sc>=60,(sc||"?")+"%","",{tr:"",en:""})}
+      catch(e){$s("#aiWr").textContent=gemErr(e)}$s("#aiWg").disabled=false};return}
   /* hikâye */
   let LIB=ld("aiLib",[]),cur=LIB.find(s=>s.id===ld("aiStoryCur",0))||LIB[0]||null;sv("aiStoryCur",0);
   box.innerHTML=`<div class="card"><div class="grid g2"><div><label class="small mut" for="aiSt2">Konu (isteğe bağlı)</label><input id="aiSt2" placeholder="ör. Arbeit, Liebe, Reise, Behörde"></div><div><label class="small mut" for="aiLen">Uzunluk</label><select id="aiLen"><option value="120">Kısa</option><option value="200" selected>Orta</option><option value="300">Uzun</option></select></div></div>
@@ -326,12 +335,12 @@ PUNKTE: x/100 (Bestehen ab 60) + ein Satz Gesamturteil
     b.querySelectorAll(".opt").forEach(x=>x.onclick=()=>{const i=+x.dataset.i,j=+x.dataset.j;st.ans[i]=j;logAns("story","aistory|"+st.id+"|"+i,{tr:st.title,en:st.title},j===st.questions[i].answer,st.questions[i].options[j],st.questions[i].options[st.questions[i].answer],{tr:"",en:""});sv("aiLib",LIB);drawSt();drawL()})};
   const drawL=()=>{const L=$("#aiLibB");L.innerHTML=LIB.length?LIB.map(s=>`<button class="lvchip" data-id="${s.id}" style="cursor:pointer;${cur&&cur.id===s.id?"border-color:var(--acc)":""}">${Object.keys(s.ans).length===s.questions.length&&s.questions.length?"✓ ":""}${esc(s.title)} · ${esc(s.lv)}</button>`).join(""):`<span class="small mut">Ürettiğin hikâyeler burada birikir.</span>`;
     L.querySelectorAll("button").forEach(x=>x.onclick=()=>{cur=LIB.find(s=>s.id===+x.dataset.id);drawSt();drawL();window.scrollTo(0,0)})};
-  $("#aiSg").onclick=async()=>{$("#aiSg").disabled=true;$("#aiSs").textContent="Yazılıyor…";const topic=$("#aiSt2").value.trim(),seen=LIB.slice(0,15).map(s=>s.title).concat((window.STORIES_DE||[]).map(s=>s.t)).slice(0,45).join("; ");
+  $s("#aiSg").onclick=async()=>{$s("#aiSg").disabled=true;$s("#aiSs").textContent="Yazılıyor…";const topic=$("#aiSt2").value.trim(),seen=LIB.slice(0,15).map(s=>s.title).concat((window.STORIES_DE||[]).map(s=>s.t)).slice(0,45).join("; ");
     try{const r=await gem(`Schreibe eine neue, interessante kurze Geschichte auf Deutsch (Niveau ${lvl}, Prüfungsvorbereitung), etwa ${$("#aiLen").value} Wörter, Alltag in Deutschland, mit natürlichen Dialogen.${topic?` Thema: ${topic}.`:" Wähle ein abwechslungsreiches Thema."} Nicht wiederholen: ${seen}.
 Dazu 8 wichtige Wörter (Nomen mit Artikel) mit Bedeutung auf ${EXL}, und 5 Verständnisfragen auf Deutsch mit je 3 Optionen ("answer" = Index der richtigen Option).
 Antworte NUR mit JSON: {"title":"...","text":"...","words":[["der Termin","..."]],"questions":[{"q":"...","options":["..","..",".."],"answer":0}]}`,{json:true,temp:1});
       if(!r||!r.text)throw{code:"empty"};cur={id:Date.now(),lv:lvl,title:r.title||"Geschichte",text:r.text,words:Array.isArray(r.words)?r.words:[],questions:Array.isArray(r.questions)?r.questions.filter(q=>Array.isArray(q.options)&&q.options.length>=2):[],ans:{}};
-      LIB.unshift(cur);LIB=LIB.slice(0,60);sv("aiLib",LIB);drawSt();drawL();$("#aiSs").textContent=""}catch(e){$("#aiSs").textContent=gemErr(e)}$("#aiSg").disabled=false};
+      LIB.unshift(cur);LIB=LIB.slice(0,60);sv("aiLib",LIB);drawSt();drawL();$s("#aiSs").textContent=""}catch(e){$s("#aiSs").textContent=gemErr(e)}$s("#aiSg").disabled=false};
   drawSt();drawL()};
 VIEWS.story=el=>{if(!hasStories()){location.hash="home";return}const tdk=today(),ti=storyIdx(tdk);let sel=+(location.hash.split("/")[1]??ti);if(!(sel>=0&&sel<STORIES_DE.length))sel=ti;
   const S=STORIES_DE[sel],readSet=ld("storiesRead",[]);
@@ -610,7 +619,7 @@ VIEWS.settings=el=>{
   <h3>${t("settingsData")}</h3><p class="small mut">${t("offlineOk")}</p><div class="row"><button class="b" id="sE">⬇ ${t("export")}</button><label class="b">⬆ ${t("import")}<input type="file" id="sI" accept=".json,application/json" hidden></label></div></div>`;
   seg($("#sL"),SET.lang,v=>{SET.lang=v;gs("settings",SET);reloadLang();shell();route()});seg($("#sU"),SET.ui,v=>{SET.ui=v;gs("settings",SET);reloadLang();shell();route()});seg($("#sG"),String(SET.goal),v=>{SET.goal=+v;gs("settings",SET);route()});
   bindShare();
-  $("#gS").onclick=async()=>{const v=$("#gK").value.trim();if(v&&!/^•+$/.test(v))gs("gemkey",v);if(!hasAI()){$("#gI").textContent="Önce anahtarı yapıştır.";return}
+  $("#gS").onclick=async()=>{const v=$("#gK").value.trim();if(v&&!/^•+$/.test(v))gs("gemkey",v);if(!hasAI()){$s("#gI").textContent="Önce anahtarı yapıştır.";return}
     $("#gI").textContent="Test ediliyor…";try{const r=await gem("Antworte nur mit: Hallo!",{temp:0});$("#gI").textContent="✓ Çalışıyor ("+gl("gemmodel","")+"): "+r.trim().slice(0,40);shell()}catch(e){$("#gI").textContent="⚠ "+gemErrD(e)}};
   const gN=$("#gN");if(gN)gN.onclick=async()=>{if(!window.Notification){return}const r=await Notification.requestPermission();$("#gNi").textContent=r==="granted"?"✓ Açık":"Kapalı"};
   const gD=$("#gD");if(gD)gD.onclick=()=>{localStorage.removeItem("dk_gemkey");localStorage.removeItem("dk_gemmodel");shell();route()};
