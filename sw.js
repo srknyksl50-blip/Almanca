@@ -1,4 +1,4 @@
-const C="dilkocu-v18";
+const C="dilkocu-v19";
 const F=["./","index.html","manifest.webmanifest","icon-192.png","icon-512.png","qr.png","css/app.css","js/util.js","js/i18n.js","js/i18n-more.js","js/expl-i18n.js","js/pack-de.js","js/vocab-de-more.js","js/cards-de.js","js/content-de-more.js","js/kurs-de.js","js/audio-de.js","js/stories-de.js","js/app.js"];
 self.addEventListener("install",e=>{e.waitUntil(caches.open(C).then(async c=>{await c.addAll(F);
   /* ses dosyalarını arka planda önbelleğe al: internetsiz de çalışsın */
