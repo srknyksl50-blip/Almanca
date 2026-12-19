@@ -1,7 +1,7 @@
 (function(){
 const {rnd,shuf,cap}=window.U;
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
-const APP_VER="2026.12.19-32";
+const APP_VER="2026.12.19-33";
 const $s=s=>document.querySelector(s)||document.createElement("div");
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
@@ -787,7 +787,7 @@ async function msgAsk(c,mode,onTry){const S0=msgS(c.id),corr=ld("msgCorr",true),
 const msgPush=(c,R,t0)=>R.ms.forEach((x,i)=>{const m={r:"ai",t:x,ts:t0+i};if(i===R.vi){m.v=1;m.md=R.s.mood;setTimeout(()=>vPrep(c,m),50)}R.s.h.push(m)});
 /* --- sesli mesajlar: Gemini TTS → OpenAI TTS → telefonun sesi --- */
 const VSTY={"glücklich":"cheerful and relaxed","verliebt":"warm, affectionate and a little shy","neckisch":"playful and teasing, smiling","müde":"sleepy and soft","gestresst":"stressed and hurried","vermisst":"longing and tender","beleidigt":"a bit cold and offended","eifersüchtig":"jealous and suspicious","traurig":"sad and quiet","aufgeregt":"excited and fast"};
-const VOX={lena:[{id:"Achernar",n:"Naif ve yumuşak"},{id:"Despina",n:"Tatlı ve akıcı"},{id:"Sulafat",n:"Sıcak"},{id:"Vindemiatrix",n:"Nazik, sakin"},{id:"Leda",n:"Genç, enerjik"},{id:"Aoede",n:"Rahat, doğal"}],max:[{id:"Puck",n:"Neşeli"},{id:"Achird",n:"Samimi"},{id:"Umbriel",n:"Rahat"}]};
+const VOX={lena:[{id:"Despina",n:"Tatlı ve akıcı"},{id:"Achernar",n:"Naif ve yumuşak"},{id:"Sulafat",n:"Sıcak"},{id:"Vindemiatrix",n:"Nazik, sakin"},{id:"Leda",n:"Genç, enerjik"},{id:"Aoede",n:"Rahat, doğal"}],max:[{id:"Puck",n:"Neşeli"},{id:"Achird",n:"Samimi"},{id:"Umbriel",n:"Rahat"}]};
 const vVoice=c=>gl("vox_"+c.id,VOX[c.id][0].id);
 const vKey=(c,m)=>c.id+"_"+(m.vx||vVoice(c))+"_"+m.ts;
 const vDB=()=>new Promise((ok,no)=>{try{const q=indexedDB.open("dk_voice",1);q.onupgradeneeded=()=>q.result.createObjectStore("v");q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)}catch(e){no(e)}});
