@@ -1,7 +1,7 @@
 (function(){
 const {rnd,shuf,cap}=window.U;
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
-const APP_VER="2026.12.16-30";
+const APP_VER="2026.12.19-31";
 const $s=s=>document.querySelector(s)||document.createElement("div");
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
@@ -45,7 +45,7 @@ function speak(lines,rate=.95){
   /* bazı Chrome sürümlerinde ilk konuşma düşebiliyor: hiç başlamadıysa bir kez yeniden dene */
   setTimeout(()=>{if(keepU===batch&&!started&&!ss.speaking&&!ss.pending){batch.forEach(u=>ss.speak(u))}},700);
   return true}
-const stopSpeak=()=>{try{speechSynthesis.cancel()}catch(e){}if(AEL){AEL.pause();AQ=[]}};
+const stopSpeak=()=>{try{speechSynthesis.cancel()}catch(e){}if(AEL){AEL.pause();AQ=[]}try{vStop()}catch(e){}};
 
 /* ===== kayıt, seviye, analiz ===== */
 let LOG=ld("log",[]),LVL=ld("lvl",{}),SRS=ld("srs",{}),RECENT=ld("recent",[]);
@@ -99,7 +99,7 @@ async function gemGoogle(prompt,opt={},retry){const key=gl("gemkey","");if(!key)
   const models=[...new Set([gl("gemmodel",""),...found,"gemini-flash-latest","gemini-2.5-flash","gemini-2.5-flash-lite"].filter(Boolean))].slice(0,7);let last=null,n404=0;
   for(const m of models){if(opt.deadline&&Date.now()>opt.deadline){last=last||{code:"timeout",detail:"süre doldu"};break}let r;const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),opt.timeout||25000);if(opt.signal)opt.signal.addEventListener("abort",()=>ac.abort());
     try{r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`,{method:"POST",signal:ac.signal,headers:{"Content-Type":"application/json","x-goog-api-key":key},
-      body:JSON.stringify({contents:opt.contents||(opt.chat?opt.chat.map(x=>({role:x.role==="assistant"?"model":"user",parts:[{text:x.content}]})):[{role:"user",parts:[{text:prompt}]}]),...(opt.system?{systemInstruction:{parts:[{text:opt.system}]}}:{}),generationConfig:Object.assign({temperature:opt.temp??.8},opt.json?{responseMimeType:"application/json"}:{},/2\.5-flash/.test(m)?{thinkingConfig:{thinkingBudget:0}}:{})})})}
+      body:JSON.stringify({contents:opt.contents||(opt.chat?opt.chat.map(x=>({role:x.role==="assistant"?"model":"user",parts:[{text:x.content}]})):[{role:"user",parts:[{text:prompt}]}]),...(opt.system?{systemInstruction:{parts:[{text:opt.system}]}}:{}),...(opt.chat?{safetySettings:["HARASSMENT","HATE_SPEECH","SEXUALLY_EXPLICIT","DANGEROUS_CONTENT"].map(k=>({category:"HARM_CATEGORY_"+k,threshold:"BLOCK_ONLY_HIGH"}))}:{}),generationConfig:Object.assign({temperature:opt.temp??.8},opt.json?{responseMimeType:"application/json"}:{},/2\.5-flash/.test(m)?{thinkingConfig:{thinkingBudget:0}}:{})})})}
     catch(e){clearTimeout(tm);if(opt.signal&&opt.signal.aborted)throw{code:"cancelled"};if(!navigator.onLine)throw{code:"offline"};last={code:ac.signal.aborted?"timeout":"net",detail:m+": "+(ac.signal.aborted?"cevap gelmedi":((e&&e.message)||e))};if(last.code==="timeout")break;continue}
     let d={};try{d=await r.json()}catch(e){}clearTimeout(tm);const msg=(d.error&&d.error.message)||"";
     if(r.status===404){n404++;last={code:"model",detail:m+": 404"};if(m===gl("gemmodel",""))localStorage.removeItem("dk_gemmodel");continue}
@@ -137,7 +137,7 @@ async function oaCall(p,prompt,opt={}){const key=gl(p.key,"");if(!key)throw{code
   let found=p.def;try{found=await oaModels(p,key)}catch(e){if(e&&e.code==="key")throw e}
   const models=[...new Set([gl("m_"+p.id,""),...found,...p.def].filter(Boolean))].slice(0,4);let last=null;
   for(const m of models){if(opt.deadline&&Date.now()>opt.deadline){last=last||{code:"timeout",detail:"süre doldu"};break}const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),opt.timeout||25000);if(opt.signal)opt.signal.addEventListener("abort",()=>ac.abort());
-    const body={model:m,messages:opt.chat?[{role:"system",content:opt.system||""},...opt.chat]:[{role:"user",content:prompt}]};if(!(p.id==="openai"&&/^(gpt-5|o\d)/.test(m)))body.temperature=Math.min(1,opt.temp??.8);if(opt.json&&p.json)body.response_format={type:"json_object"};
+    const body={model:m,messages:opt.chat?[{role:"system",content:opt.system||""},...opt.chat]:[{role:"user",content:prompt}]};if(!(p.id==="openai"&&/^(gpt-5|o\d)/.test(m)))body.temperature=Math.min(1,opt.temp??.8);if(opt.json&&p.json)body.response_format={type:"json_object"};if(opt.pen&&p.id!=="groq"&&!(p.id==="openai"&&/^(gpt-5|o\d)/.test(m))){body.frequency_penalty=.7;body.presence_penalty=.6}
     const h={"Content-Type":"application/json",Authorization:"Bearer "+key};if(p.id==="openrouter"){h["HTTP-Referer"]=location.origin;h["X-Title"]="Dil Kocu"}
     let r;try{r=await fetch(p.base+"/chat/completions",{method:"POST",signal:ac.signal,headers:h,body:JSON.stringify(body)})}
     catch(e){clearTimeout(tm);if(opt.signal&&opt.signal.aborted)throw{code:"cancelled"};if(!navigator.onLine)throw{code:"offline"};last={code:ac.signal.aborted?"timeout":"net",detail:m+(ac.signal.aborted?": cevap gelmedi":"")};if(last.code==="timeout")break;continue}
@@ -154,9 +154,9 @@ async function oaCall(p,prompt,opt={}){const key=gl(p.key,"");if(!key)throw{code
 const tfetch=(u,o={},ms=8000)=>{const ac=new AbortController(),t=setTimeout(()=>ac.abort(),ms);return fetch(u,Object.assign({},o,{signal:ac.signal})).finally(()=>clearTimeout(t))};
 const withTimeout=(pr,ms)=>Promise.race([pr,new Promise((_,j)=>setTimeout(()=>j({code:"timeout",detail:"cevap gelmedi"}),ms))]);
 const SPEED=["groq","gemini","openrouter","openai"];
-async function gem(prompt,opt={}){const ps=provKeys();if(!ps.length)throw{code:"nokey"};const pref=gl("lastprov","");ps.sort((a,b)=>((b.id===pref)-(a.id===pref))||(SPEED.indexOf(a.id)-SPEED.indexOf(b.id)));let last=null;const errs=[];
-  for(const p of ps){if(opt.onTry)try{opt.onTry(p)}catch(e){}const sub=Object.assign({},opt,{deadline:Date.now()+(opt.timeout?opt.timeout*1.5:40000)});try{const r=await withTimeout(p.id==="gemini"?gemGoogle(prompt,sub):oaCall(p,prompt,sub),(sub.deadline-Date.now())+8000);if(pref!==p.id)gs("lastprov",p.id);return r}
-    catch(e){if(e&&(e.code==="cancelled"||e.code==="offline"))throw e;errs.push(p.n.split(" (")[0]+": "+gemErr(e)+(e&&e.detail?" ("+e.detail+")":""));last=e}}
+async function gem(prompt,opt={}){const ps=provKeys();if(!ps.length)throw{code:"nokey"};const pref=gl("lastprov","");const ord=opt.order||SPEED,bad=p=>Date.now()-gl("pfail_"+p.id,0)<6e5?1:0;ps.sort((a,b)=>(bad(a)-bad(b))||(opt.order?0:((b.id===pref)-(a.id===pref)))||(ord.indexOf(a.id)-ord.indexOf(b.id)));let last=null;const errs=[];
+  for(const p of ps){if(opt.onTry)try{opt.onTry(p)}catch(e){}const sub=Object.assign({},opt,{deadline:Date.now()+(opt.timeout?opt.timeout*1.5:40000)});try{const r=await withTimeout(p.id==="gemini"?gemGoogle(prompt,sub):oaCall(p,prompt,sub),(sub.deadline-Date.now())+8000);if(pref!==p.id)gs("lastprov",p.id);localStorage.removeItem("dk_pfail_"+p.id);return r}
+    catch(e){if(e&&(e.code==="cancelled"||e.code==="offline"))throw e;if(e&&e.code!=="safety")gs("pfail_"+p.id,Date.now());errs.push(p.n.split(" (")[0]+": "+gemErr(e)+(e&&e.detail?" ("+e.detail+")":""));last=e}}
   throw Object.assign({},last||{code:"server"},{detail:errs.length>1?errs.join(" | "):(last&&last.detail)})}
 const gemErrD=e=>gemErr(e)+(e&&e.detail?" ("+e.detail+")":"");
 const gemErr=e=>({timeout:"Yapay zekâ çok geç cevap verdi (zaman aşımı). Tekrar dene.",net:"Yapay zekâ sunucusuna ulaşılamadı. İnternetini kontrol edip tekrar dene.",nokey:"Önce Ayarlar'dan bir yapay zekâ anahtarı gir.",key:"Anahtar geçersiz ya da yetkisiz. Ayarlar'dan kontrol et.",quota:"Ücretsiz kullanım sınırı doldu. Biraz bekle (genelde 1 dakika, günlük sınırda ertesi gün).",offline:"İnternet bağlantısı yok. Yapay zekâ bölümü internet ister.",cancelled:"Durduruldu.",model:"Model bulunamadı.",empty:"Yapay zekâ boş cevap verdi, tekrar dene.",safety:"Yapay zekâ bu mesajı fazla buldu ve cevap vermedi 🙈 Biraz daha hafif yaz."}[e&&e.code]||"Yapay zekâ şu an yanıt veremedi, tekrar dene.");
@@ -725,6 +725,7 @@ WIE DU DICH VERHÄLTST (wie eine echte junge Frau im Chat):
 • Reagiere immer konkret auf den Inhalt der letzten Nachricht: beantworte Fragen, greif Details auf, stell gezielte Rückfragen. Nie allgemein oder ausweichend.
 • Du hast ein eigenes Leben: erzähl von deinem Tag, deinen Plänen, Problemen, Erfolgen – und führe diese Geschichten über Tage weiter (z. B. die Präsentation, Streit mit Jana, Mias Geburtstag). Bleib bei den Fakten, die du schon erzählt hast.
 • Eifersucht und Drama nur mit echtem Anlass: er antwortet nach Stunden, schreibt nur "ok", ignoriert deine Frage, erwähnt eine andere Frau, vergisst etwas Wichtiges oder sagt etwas Unsensibles. Ohne Anlass bist du normal, verspielt oder zärtlich.
+• Eifersucht realistisch: gezielte Nachfragen ("Wer war das?"), Ironie ("Schön, dass du jetzt Zeit für mich hast."), ein kühles "Schon gut." und dann kurze Antworten, kleine Vergleiche ("Für deine Kollegin hattest du ja Zeit"). Aber du hörst zu, und eine gute Erklärung akzeptierst du – du bist eifersüchtig, nicht dumm.
 • Wenn du verletzt bist ("Trip"): sag (manchmal indirekt, mit Ironie) WARUM, werde kühler und kürzer, stell kritische Fragen ("Und wer genau ist Sarah?"), lass ihn ein bisschen zappeln. Du gibst nicht sofort nach.
 • Versöhnung in Schritten: auf eine ehrliche Entschuldigung oder gute Erklärung reagierst du erst skeptisch, dann wirst du weicher, und am Ende bist du besonders liebevoll: Kosenamen, "ich hab dich vermisst", du gibst zu, dass du übertrieben hast, schlägst etwas Schönes vor (Date, Kochen, Film). Danach ist der Streit vorbei – trag ihn nicht ewig nach.
 • In guten Phasen: verliebt, flirty, neckisch, auch mal ein bisschen frech-sinnlich (Sehnsucht nach Nähe, Andeutungen, Augenzwinkern), aber nie explizit.
@@ -739,34 +740,86 @@ const MAX_D=`Du bist Max Schneider, 28, Mechatroniker aus München, ein guter Fr
 const LIFE={lena:["Präsentation für Dr. Brandt geübt, total nervös","Schicht im Café, ein Gast war super unhöflich","Kiwi musste zum Tierarzt (nichts Schlimmes)","Mia hat angerufen und will Rat wegen ihrem Freund","Jana hat schon wieder das Bad überflutet","beim Joggen am Main einen süßen Hund gesehen","auf dem Flohmarkt eine alte Kamera gekauft","ein Lehrer hat ihr Portfolio gelobt","Streit mit Jana wegen Abwasch","neuen True-Crime-Podcast angefangen, kann nicht schlafen","Mama will, dass ihr am Wochenende nach Köln kommt","ein Ex hat ihr auf Instagram geschrieben (sie hat nicht geantwortet, aber erwähnt es vielleicht)","Laptop ist abgestürzt, halbe Arbeit weg","Trinkgeld-Rekord im Café","Kopfschmerzen, liegt im Bett","hat Pasta nach Omas Rezept gekocht und denkt an ein Date mit ihm","Bewerbung für ein Praktikum in einer Agentur abgeschickt","Freundin Sophie hat sich verlobt","Konzertkarten gesehen und überlegt, ob ihr zusammen hingeht","U-Bahn-Chaos, kam zu spät zur Uni"],
  max:["Meister Huber hat ihn angeschnauzt","FC Bayern hat verloren, schlechte Laune","neues FIFA gekauft","mit Sarah gestritten, wegen Urlaubsplänen","Rennradtour an den Starnberger See","Mama hat dreimal angerufen","Werkstatt hat einen Oldtimer bekommen","plant eine Grillparty am Samstag","Knie tut weh vom Fußball","Gehaltserhöhung bekommen"]};
 const lifeToday=id=>{const L=LIFE[id]||[],d=Math.floor((Date.now()-new Date().getTimezoneOffset()*6e4)/864e5);return L.length?[L[(d*7)%L.length],L[(d*13+5)%L.length]]:[]};
-function msgBuild(c,s,mode,corr){const now=new Date(),gapMe=s.lastMe?nowTs()-s.lastMe:null,L=EXL(),lvl=aiLvl();
-  const mine=s.h.filter(m=>m.r==="ai").slice(-14).map(m=>m.t);
+const JEAL={lena:["Du hast gesehen, dass er vorhin online war, aber dir nicht geschrieben hat.","Eine gewisse Laura hat unter seinem Foto einen Kommentar mit Herz geschrieben – du hast es zufällig gesehen.","Er hat neulich von einer Kollegin aus dem Deutschkurs erzählt, und das geht dir nicht aus dem Kopf.","Jana meint, er hätte deine Nachricht gestern gelesen und nicht geantwortet.","Du hast geträumt, dass er mit einer anderen flirtet – irrational, aber es nervt dich.","Er folgt seit Kurzem einer hübschen Fitness-Influencerin auf Instagram.","Auf einem Foto von seinem Freund steht er neben einem Mädchen, das du nicht kennst."],max:[]};
+const dayN=()=>Math.floor((Date.now()-new Date().getTimezoneOffset()*6e4)/864e5);
+const normT=x=>String(x).toLowerCase().replace(/[^\p{L}\p{N}\s]/gu," ").split(/\s+/).filter(Boolean);
+function isRep(a,prev){const A=normT(a);if(!A.length)return false;const sa=new Set(A.filter(w=>w.length>2));
+  return prev.some(p=>{const B=normT(p);if(A.join(" ")===B.join(" "))return A.length>1||A[0].length>3;if(A.length>=4&&B.length>=4&&A.slice(0,4).join(" ")===B.slice(0,4).join(" "))return true;const sb=new Set(B.filter(w=>w.length>2));if(sa.size<4||sb.size<4)return false;let n=0;sa.forEach(w=>sb.has(w)&&n++);return n/Math.min(sa.size,sb.size)>=.65})}
+function msgBuild(c,s,mode,corr,extra,voice){const now=new Date(),gapMe=s.lastMe?nowTs()-s.lastMe:null,L=EXL(),lvl=aiLvl();
+  const mine=s.h.filter(m=>m.r==="ai").slice(-20).map(m=>m.t);const lastU=[...s.h].reverse().find(m=>m.r==="me");
+  const prevU=(()=>{const u=s.h.filter(m=>m.r==="me");return u.length>1?u[u.length-2]:null})();
+  const obs=[];if(lastU&&mode!=="pro"){if(normT(lastU.t).length<=2)obs.push("Seine letzte Nachricht ist sehr knapp.");if(prevU&&lastU.ts-prevU.ts>3*36e5){const h=new Date(prevU.ts).getHours();obs.push(`Zwischen seinen letzten beiden Nachrichten lagen ${agoTxt(lastU.ts-prevU.ts)}${h>=8&&h<23?" (tagsüber)":""}.`)}}
+  const jl=JEAL[c.id]||[],dn=dayN(),jOn=jl.length&&s.jDay!==dn&&((dn*31)%10)<6&&!(s.conflict&&s.conflict!=="none");
+  const ct=s.ct||0;
   const system=`${c.id==="lena"?LENA_D:MAX_D}
 SPRACHE: Die andere Person lernt Deutsch (Niveau ${lvl}, Muttersprache ${L}). Schreib natürliches Alltagsdeutsch, aber verständlich für ${lvl}.
 SITUATION: Heute ist ${now.toLocaleDateString("de-DE",{weekday:"long",day:"numeric",month:"long"})}, ${now.toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"})} Uhr. ${gapMe!=null?`Seine letzte Nachricht vor dieser kam vor ${agoTxt(gapMe)}.`:"Ihr schreibt hier zum ersten Mal."} Deine Stimmung bisher: ${s.mood}${s.conflict&&s.conflict!=="none"?`, offener Konflikt: ${s.conflict}${s.why?` (Grund: ${s.why})`:""}`:""}.
-HEUTE IN DEINEM LEBEN (erwähne es von selbst, wenn es passt – nicht alles auf einmal): ${lifeToday(c.id).join("; ")}.
-GESPRÄCHSFLUSS: Führ das Gespräch wie in einer echten Beziehung weiter. Nach 2–3 Nachrichten zum selben Thema wechselst du natürlich zu etwas Neuem (dein Tag, Pläne, eine Frage über sein Leben, eine Erinnerung an euch, ein Flirt). Ein gelöster Streit bleibt gelöst – fang ihn nicht wieder an. Keine Kreisgespräche, keine Wiederholung derselben Vorwürfe oder Fragen.
-GEDÄCHTNIS (Fakten über ihn, euch und dich, die gelten): ${s.mem.join("; ")||"noch wenig"}.
-${mine.length?`DEINE LETZTEN NACHRICHTEN – nicht wiederholen, auch nicht sinngemäß oder mit gleichem Anfang:\n- ${mine.join("\n- ")}`:""}
+${obs.length?`BEOBACHTUNG: ${obs.join(" ")}\n`:""}${ct>=4?`Der Streit läuft schon ${ct} Nachrichten lang. Wenn er sich entschuldigt oder es erklärt hat, lass dich JETZT versöhnen und werde liebevoll. Kein weiteres Nachbohren.\n`:""}HEUTE IN DEINEM LEBEN (erwähne es von selbst, wenn es passt – nicht alles auf einmal): ${lifeToday(c.id).join("; ")}.
+${jOn?`MÖGLICHER EIFERSUCHTS-ANLASS HEUTE (nur einmal und nur, wenn die Stimmung gerade passt; dann "jealousyUsed": true): ${jl[(dn*5)%jl.length]}\n`:""}GESPRÄCHSFLUSS: Führ das Gespräch wie in einer echten Beziehung weiter. Nach 2–3 Nachrichten zum selben Thema wechselst du natürlich zu etwas Neuem (dein Tag, Pläne, eine Frage über sein Leben, eine Erinnerung an euch, ein Flirt). Ein gelöster Streit bleibt gelöst. Keine Kreisgespräche, keine Wiederholung derselben Vorwürfe, Fragen oder Liebeserklärungen.
+${(s.topics||[]).length?`LETZTE THEMEN (nicht neu anfangen, außer er spricht es an): ${s.topics.join(" | ")}\n`:""}GEDÄCHTNIS (Fakten über ihn, euch und dich, die gelten): ${s.mem.join("; ")||"noch wenig"}.
+${mine.length?`DEINE LETZTEN NACHRICHTEN – VERBOTEN zu wiederholen, auch nicht sinngemäß, nicht mit gleichem Anfang, nicht dieselbe Frage:\n- ${mine.join("\n- ")}`:""}
+SPRACHNACHRICHT: ${voice==="must"?"Schick diesmal EINE deiner Nachrichten als Sprachnachricht (gesprochen, 2–4 natürliche Sätze, z. B. mit \"ähm\", \"haha\", Pausen \"...\"). Setz \"voice\" auf ihren Index.":voice==="may"?"Du darfst eine Nachricht als Sprachnachricht schicken, wenn es passt (du erzählst etwas, bist emotional, vermisst ihn, bist sauer). Dann gesprochen, 2–4 natürliche Sätze; \"voice\" = Index, sonst -1.":"Diesmal keine Sprachnachricht: \"voice\": -1."}
 AUSGABE: Antworte IMMER nur mit JSON:
-{"thought":"1–2 Sätze, privat: was fühle ich gerade und warum, was will ich als Nächstes (logisch begründet)","mood":"eine von: ${Object.keys(MOODS).join(", ")}","conflict":"none | klein | groß","why":"Grund des Konflikts oder leer","messages":["1 bis 3 Chatnachrichten"],"remember":["neue dauerhafte Fakten (über ihn, eure Pläne oder deine eigenen Erzählungen), sonst leer"],"ok":true,"correction":""}
+{"thought":"1–2 Sätze, privat: was fühle ich gerade und warum, was will ich als Nächstes (logisch begründet)","mood":"eine von: ${Object.keys(MOODS).join(", ")}","conflict":"none | klein | groß","why":"Grund des Konflikts oder leer","topic":"Thema dieser Antwort in 2–4 Wörtern","messages":["1 bis 3 Chatnachrichten"],"voice":-1,"jealousyUsed":false,"remember":["neue dauerhafte Fakten (über ihn, eure Pläne oder deine eigenen Erzählungen), sonst leer"],"ok":true,"correction":""}
 ${mode!=="pro"&&corr?`"correction": prüfe nur SEINE neueste Nachricht auf Deutschfehler und erkläre sie sehr kurz auf ${L} mit korrigierter Version; fehlerfrei → "ok": true, "correction": "".`:`Setze "ok": true und "correction": "".`}`;
   const chat=[];const add=(role,content)=>{const l=chat[chat.length-1];if(l&&l.role===role)l.content+="\n"+content;else chat.push({role,content})};
   let aiBuf=[];const flush=()=>{if(aiBuf.length){add("assistant",JSON.stringify({messages:aiBuf}));aiBuf=[]}};
-  s.h.slice(-36).forEach(m=>{if(m.r==="ai")aiBuf.push(m.t);else{flush();add("user",`[${hhmm(m.ts)}] ${m.t}`)}});flush();
-  if(mode==="pro")add("user",`[${hhmm(nowTs())}] (Hinweis, keine Nachricht von ihm: Er hat seit ${s.lastMe?agoTxt(nowTs()-s.lastMe):"langem"} nichts geschrieben${s.pro?` und auf deine letzten ${s.pro} Nachricht(en) nicht geantwortet`:""}. Schreib DU ihm jetzt von dir aus – passend zu Uhrzeit, Stimmung und dem, was zuletzt passiert ist. Nicht wiederholen.)`);
+  s.h.slice(-26).forEach(m=>{if(m.r==="ai")aiBuf.push(m.v?"[Sprachnachricht] "+m.t:m.t);else{flush();add("user",`[${hhmm(m.ts)}] ${m.t}`)}});flush();
+  if(mode==="pro")add("user",`[${hhmm(nowTs())}] (Hinweis, keine Nachricht von ihm: Er hat seit ${s.lastMe?agoTxt(nowTs()-s.lastMe):"langem"} nichts geschrieben${s.pro?` und auf deine letzten ${s.pro} Nachricht(en) nicht geantwortet`:""}. Schreib DU ihm jetzt von dir aus – passend zu Uhrzeit, Stimmung und dem, was zuletzt passiert ist. Neues Thema, nichts wiederholen.)`);
+  if(extra)add("user",extra);
   if(!chat.length||chat[0].role!=="user")chat.unshift({role:"user",content:"(Chat beginnt)"});
   return{system,chat}}
-async function msgAsk(c,mode,onTry){const B=msgBuild(c,msgS(c.id),mode,ld("msgCorr",true));const r=await gem("",{json:true,temp:.95,system:B.system,chat:B.chat,onTry});
-  const ms=(Array.isArray(r.messages)?r.messages:[r.messages||r.reply]).map(x=>String(x||"").trim()).filter(Boolean).slice(0,4);if(!ms.length)throw{code:"empty"};
-  const s=msgS(c.id);if(MOODS[r.mood])s.mood=r.mood;s.conflict=["none","klein","groß"].includes(r.conflict)?r.conflict:"none";s.why=s.conflict==="none"?"":String(r.why||"").slice(0,140);
+async function msgAsk(c,mode,onTry){const S0=msgS(c.id),corr=ld("msgCorr",true),ais=S0.h.filter(m=>m.r==="ai"),prev=ais.slice(-40).map(m=>m.t);
+  let since=ais.length;for(let i=ais.length-1;i>=0;i--)if(ais[i].v){since=ais.length-1-i;break}
+  const voice=ais.length<3||since<4?"no":since>=9?"must":Math.random()<.3?"may":"no";
+  let r,ms,extra="";for(let k=0;k<2;k++){const B=msgBuild(c,S0,mode,corr,extra,voice);
+    r=await gem("",{json:true,temp:k?1:.9,pen:1,system:B.system,chat:B.chat,onTry,order:["gemini","openai","groq","openrouter"]});
+    ms=(Array.isArray(r.messages)?r.messages:[r.messages||r.reply]).map(x=>String(x||"").replace(/^\[Sprachnachricht\]\s*/i,"").trim()).filter(Boolean).slice(0,4);
+    ms=ms.filter((x,i)=>!ms.slice(0,i).some(y=>isRep(x,[y])));if(!ms.length)throw{code:"empty"};
+    const reps=ms.filter(x=>isRep(x,prev));if(!reps.length)break;
+    if(k===0){extra=`(Systemhinweis, keine Nachricht von ihm: Deine Antwort wiederholte frühere Nachrichten fast wörtlich: "${reps.join('" / "')}". Schreib eine komplett neue Antwort mit anderen Worten, die direkt auf seine letzte Nachricht eingeht und das Gespräch weiterbringt.)`;continue}
+    const keep=ms.filter(x=>!isRep(x,prev));if(keep.length)ms=keep}
+  const s=msgS(c.id);if(MOODS[r.mood])s.mood=r.mood;s.conflict=["none","klein","groß"].includes(r.conflict)?r.conflict:"none";s.why=s.conflict==="none"?"":String(r.why||"").slice(0,140);s.ct=s.conflict==="none"?0:(s.ct||0)+1;
+  const tp=String(r.topic||"").trim().slice(0,40);if(tp){s.topics=(s.topics||[]).filter(x=>x!==tp).concat(tp).slice(-6)}if(r.jealousyUsed===true)s.jDay=dayN();
   (Array.isArray(r.remember)?r.remember:[]).forEach(x=>{x=String(x||"").trim();if(x&&x.length<160&&!s.mem.includes(x))s.mem.push(x)});
-  return{s,ms,ok:r.ok!==false,corr:String(r.correction||"").trim()}}
+  let vi=voice==="no"?-1:parseInt(r.voice,10);if(!(vi>=0&&vi<ms.length)){const L=ms.reduce((b,x,i)=>x.length>ms[b].length?i:b,0);vi=voice==="must"&&normT(ms[L]).length>=5?L:-1}
+  return{s,ms,vi,ok:r.ok!==false,corr:String(r.correction||"").trim()}}
+const msgPush=(c,R,t0)=>R.ms.forEach((x,i)=>{const m={r:"ai",t:x,ts:t0+i};if(i===R.vi){m.v=1;m.md=R.s.mood;setTimeout(()=>vPrep(c,m),50)}R.s.h.push(m)});
+/* --- sesli mesajlar: Gemini TTS → OpenAI TTS → telefonun sesi --- */
+const VSTY={"glücklich":"cheerful and relaxed","verliebt":"warm, affectionate and a little shy","neckisch":"playful and teasing, smiling","müde":"sleepy and soft","gestresst":"stressed and hurried","vermisst":"longing and tender","beleidigt":"a bit cold and offended","eifersüchtig":"jealous and suspicious","traurig":"sad and quiet","aufgeregt":"excited and fast"};
+const vKey=(c,m)=>c.id+"_"+m.ts;
+const vDB=()=>new Promise((ok,no)=>{try{const q=indexedDB.open("dk_voice",1);q.onupgradeneeded=()=>q.result.createObjectStore("v");q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)}catch(e){no(e)}});
+const vGet=async k=>{try{const db=await vDB();return await new Promise(ok=>{const q=db.transaction("v").objectStore("v").get(k);q.onsuccess=()=>ok(q.result||null);q.onerror=()=>ok(null)})}catch(e){return null}};
+const vPut=async(k,b)=>{try{const db=await vDB();db.transaction("v","readwrite").objectStore("v").put(b,k)}catch(e){}};
+function pcmWav(b64,rate){const bin=atob(b64),n=bin.length,buf=new ArrayBuffer(44+n),v=new DataView(buf),w=(o,t)=>{for(let i=0;i<t.length;i++)v.setUint8(o+i,t.charCodeAt(i))};
+  w(0,"RIFF");v.setUint32(4,36+n,true);w(8,"WAVE");w(12,"fmt ");v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,"data");v.setUint32(40,n,true);
+  const u=new Uint8Array(buf,44);for(let i=0;i<n;i++)u[i]=bin.charCodeAt(i);return new Blob([buf],{type:"audio/wav"})}
+async function ttsMake(c,m){const st=VSTY[m.md]||"relaxed and natural",who=c.id==="lena"?"a 23-year-old woman":"a 28-year-old man",k=gl("gemkey",""),ok=gl("key_openai","");
+  if(k&&Date.now()-gl("ttsfail",0)>36e5){for(const mod of [...new Set([gl("ttsmodel",""),"gemini-2.5-flash-preview-tts","gemini-2.5-flash-tts","gemini-2.5-pro-preview-tts"].filter(Boolean))]){try{
+      const r=await tfetch(`https://generativelanguage.googleapis.com/v1beta/models/${mod}:generateContent`,{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":k},body:JSON.stringify({contents:[{parts:[{text:`Say in natural spoken German, like ${who} sending a casual WhatsApp voice message to their partner, ${st}: ${m.t}`}]}],generationConfig:{responseModalities:["AUDIO"],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:c.id==="lena"?"Leda":"Puck"}}}}})},35000);
+      if(r.status===404)continue;if(!r.ok){if(r.status===429)gs("ttsfail",Date.now());break}const d=await r.json();const id=((((d.candidates||[])[0]||{}).content||{}).parts||[]).map(p=>p.inlineData).find(Boolean);if(!id||!id.data)break;
+      gs("ttsmodel",mod);return pcmWav(id.data,+(((id.mimeType||"").match(/rate=(\d+)/)||[])[1])||24000)}catch(e){break}}}
+  if(ok){try{const r=await tfetch("https://api.openai.com/v1/audio/speech",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+ok},body:JSON.stringify({model:"gpt-4o-mini-tts",voice:c.id==="lena"?"shimmer":"ash",input:m.t,instructions:`Speak natural German like ${who} sending a casual voice message to their partner, ${st}.`,response_format:"mp3"})},35000);if(r.ok)return await r.blob()}catch(e){}}
+  return null}
+const V_PREP={};
+function vPrep(c,m){const k=vKey(c,m);if(V_PREP[k])return V_PREP[k];return V_PREP[k]=(async()=>{let b=await vGet(k);if(!b&&online()){b=await ttsMake(c,m);if(b)await vPut(k,b)}return b})().finally(()=>setTimeout(()=>delete V_PREP[k],1000))}
+const vDur=t=>Math.max(2,Math.round(normT(t).length*.42+1));
+const fmtD=n=>Math.floor(n/60)+":"+String(Math.round(n)%60).padStart(2,"0");
+const vBars=seed=>{let x=seed%2147483647||7,o="";for(let i=0;i<30;i++){x=x*16807%2147483647;o+=`<i style="height:${25+x%75}%"></i>`}return o};
+let V_NOW=null;
+function vStop(){if(!V_NOW)return;const v=V_NOW;V_NOW=null;try{v.a&&v.a.pause()}catch(e){}try{speechSynthesis.cancel()}catch(e){}clearInterval(v.iv);if(v.url)URL.revokeObjectURL(v.url);v.ui(0,false)}
+async function vPlay(c,m,ui){if(V_NOW&&V_NOW.k===vKey(c,m)){vStop();return}vStop();const k=vKey(c,m),cur={k,ui};V_NOW=cur;ui(0,true,"…");
+  let b=null;try{b=await vPrep(c,m)}catch(e){}if(V_NOW!==cur)return;
+  if(b){const url=URL.createObjectURL(b),a=new Audio(url);cur.a=a;cur.url=url;a.ontimeupdate=()=>{if(V_NOW===cur&&a.duration)ui(a.currentTime/a.duration,true,fmtD(a.currentTime))};a.onended=()=>{if(V_NOW===cur)vStop()};try{await a.play();return}catch(e){URL.revokeObjectURL(url);cur.a=null;cur.url=null}}
+  if(!("speechSynthesis" in window)){vStop();toast(t("voiceNo"));return}
+  const u=new SpeechSynthesisUtterance(m.t);u.lang="de-DE";const de=voices.filter(v=>/^de/i.test(v.lang)),fem=/anna|petra|helena|marlene|vicki|katja|hedda|female|frau|google deutsch/i,mal=/markus|yannick|hans|stefan|conrad|male|mann/i;
+  u.voice=de.find(v=>(c.id==="lena"?fem:mal).test(v.name))||de[0]||null;u.pitch=c.id==="lena"?1.15:.9;u.rate=1;const D=vDur(m.t),t0=Date.now();
+  cur.iv=setInterval(()=>{if(V_NOW===cur){const p=Math.min(1,(Date.now()-t0)/1e3/D);ui(p,true,fmtD(p*D))}},200);u.onend=()=>{if(V_NOW===cur)vStop()};speechSynthesis.cancel();speechSynthesis.speak(u)}
 let MSG_CUR=null,MSG_PRO_BUSY=false;
 async function msgTick(){if(!hasAI()||!online()||MSG_PRO_BUSY||!gl("chosen",0))return;const hr=new Date().getHours();if(hr<8||hr>=23)return;
   for(const c of MSGC){const s=msgS(c.id);if((s.pro||0)>=2||MSG_CUR===c.id)continue;
     const gapH=(nowTs()-(s.last||0))/36e5;if(s.last&&gapH<(s.nextPro||c.gap[0]))continue;
-    MSG_PRO_BUSY=true;try{const R=await msgAsk(c,"pro");if(MSG_CUR===c.id){MSG_PRO_BUSY=false;continue}const t0=nowTs();R.ms.forEach((x,i)=>R.s.h.push({r:"ai",t:x,ts:t0+i}));R.s.unread=(R.s.unread||0)+R.ms.length;R.s.last=t0;R.s.pro=(R.s.pro||0)+1;R.s.nextPro=c.gap[0]+Math.random()*(c.gap[1]-c.gap[0]);msgSave(c.id,R.s);notify(`${c.av} ${c.name}`,R.ms[0],"#msg/"+c.id,c.pic);if(curView==="msg"&&!MSG_CUR)route()}catch(e){}
+    MSG_PRO_BUSY=true;try{const R=await msgAsk(c,"pro");if(MSG_CUR===c.id){MSG_PRO_BUSY=false;continue}const t0=nowTs();msgPush(c,R,t0);R.s.unread=(R.s.unread||0)+R.ms.length;R.s.last=t0;R.s.pro=(R.s.pro||0)+1;R.s.nextPro=c.gap[0]+Math.random()*(c.gap[1]-c.gap[0]);msgSave(c.id,R.s);notify(`${c.av} ${c.name}`,R.vi===0?"🎤 Sesli mesaj":R.ms[0],"#msg/"+c.id,c.pic);if(curView==="msg"&&!MSG_CUR)route()}catch(e){}
     MSG_PRO_BUSY=false;break}
   fab()}
 const msgDay=ts=>{const d=new Date(ts),n=new Date(),y=new Date(Date.now()-864e5);return d.toDateString()===n.toDateString()?"Bugün":d.toDateString()===y.toDateString()?"Dün":d.toLocaleDateString("tr",{day:"numeric",month:"long",year:d.getFullYear()!==n.getFullYear()?"numeric":undefined})};
@@ -775,7 +828,7 @@ const lastSeen=s=>{const l=[...s.h].reverse().find(m=>m.r==="ai");if(l&&nowTs()-
 VIEWS.msg=el=>{if(!hasAI()){location.hash="settings";return}const c=MSGC.find(x=>x.id===location.hash.split("/")[1]);
   if(!c){MSG_CUR=null;document.body.classList.remove("chatmode");
     const rows=MSGC.map(c=>({c,s:msgS(c.id)})).sort((a,b)=>(b.s.last||0)-(a.s.last||0));
-    el.innerHTML=`<div class="wa-list"><div class="wa-lh"><b>Sohbetler</b><span class="small mut">${msgUnread()?msgUnread()+" okunmamış":""}</span></div>${rows.map(({c,s})=>{const l=s.h[s.h.length-1];return `<a class="wa-row" href="#msg/${c.id}">${avH(c)}<span class="wa-rb"><span class="wa-r1"><b>${c.name}</b><small class="${s.unread?"un":""}">${l?msgListTime(l.ts):""}</small></span><span class="wa-r2"><span class="ell">${l?(l.r==="me"?`<span class="tk ${s.h.some(m=>m.r==="ai"&&m.ts>l.ts)?"rd":""}">✓✓</span> `:"")+esc(l.t):`<i>Merhaba de 👋</i>`}</span>${s.unread?`<span class="wa-badge">${s.unread}</span>`:""}</span></span></a>`}).join("")}</div>
+    el.innerHTML=`<div class="wa-list"><div class="wa-lh"><b>Sohbetler</b><span class="small mut">${msgUnread()?msgUnread()+" okunmamış":""}</span></div>${rows.map(({c,s})=>{const l=s.h[s.h.length-1];return `<a class="wa-row" href="#msg/${c.id}">${avH(c)}<span class="wa-rb"><span class="wa-r1"><b>${c.name}</b><small class="${s.unread?"un":""}">${l?msgListTime(l.ts):""}</small></span><span class="wa-r2"><span class="ell">${l?(l.r==="me"?`<span class="tk ${s.h.some(m=>m.r==="ai"&&m.ts>l.ts)?"rd":""}">✓✓</span> `:"")+(l.v?"🎤 Sesli mesaj ("+fmtD(vDur(l.t))+")":esc(l.t)):`<i>Merhaba de 👋</i>`}</span>${s.unread?`<span class="wa-badge">${s.unread}</span>`:""}</span></span></a>`}).join("")}</div>
     <p class="small mut wa-note">🔒 Mesajların sadece bu telefonda saklanır. Lena ve Max uzun süre yazmazsan sana kendiliğinden yazar.</p>`;return}
   MSG_CUR=c.id;document.body.classList.add("chatmode");let s=msgS(c.id);s.unread=0;msgSave(c.id,s);fab();let busy=false,hideFrom=Infinity,openC=null,openA=null;
   el.innerHTML=`<div class="wa"><header class="wa-h"><a href="#msg" class="wa-back" aria-label="geri">‹</a><button class="wa-avb" id="mAv" aria-label="profil">${avH(c,"sm")}</button><div class="wa-who"><b>${c.name} <span id="mMood"></span></b><small id="mSt"></small></div><button class="wa-ic" id="mMenu" aria-label="menü">⋮</button>
@@ -786,12 +839,15 @@ VIEWS.msg=el=>{if(!hasAI()){location.hash="settings";return}const c=MSGC.find(x=
   const draw=()=>{const box=$("#mChat");if(!box)return;s=msgS(c.id);let lastD="",prev=null;const lastAi=Math.max(0,...s.h.filter(m=>m.r==="ai").map(m=>m.ts));
     box.innerHTML=`<div class="wa-sys">🔒 Bu sohbet sadece senin telefonunda. ${c.name} bir yapay zekâ karakteridir.</div>`+s.h.map((m,i)=>{if(i>=hideFrom)return"";const d=msgDay(m.ts),sep=d!==lastD?`<div class="wa-day">${d}</div>`:"";const first=sep||!prev||prev.r!==m.r;lastD=d;prev=m;
       if(m.r==="me")return sep+`<div class="wa-m me${first?" first":""}" data-i="${i}"><span class="tx">${esc(m.t)}</span><span class="wa-t">${hhmm(m.ts)} <span class="tk ${lastAi>m.ts?"rd":""}">✓✓</span></span>${m.c?`<button class="wa-cf ${m.ok?"ok":""}" data-c="${i}" aria-label="düzeltme">${m.ok?"✓":"✎"}</button>`:""}</div>${m.c&&openC===i?`<div class="wa-corr ${m.ok?"ok":""}">${esc(m.c)}</div>`:""}${m.fail&&!busy?`<div class="wa-fail">⚠ ${c.name} cevap veremedi: ${esc(m.fail)}<button data-retry="${m.ts}">↻ Tekrar dene</button></div>`:""}`;
+      if(m.v)return sep+`<div class="wa-m ai voice${first?" first":""}" data-i="${i}"><div class="vrow">${avH(c,"vav")}<button class="vp" data-vp="${i}" aria-label="sesli mesajı oynat">▶</button><span class="vw" data-vw="${i}">${vBars(m.ts)}</span></div><span class="vd" data-vd="${i}">${fmtD(vDur(m.t))}</span>${m.sh?`<span class="tx vtx">${esc(m.t)}</span>`:""}${m.tr?`<span class="wa-tr">${esc(m.tr)}</span>`:""}<span class="wa-t">${hhmm(m.ts)}</span></div>${openA===i?`<div class="wa-act"><button data-a="sh" data-i="${i}">📝 ${m.sh?"Metni gizle":"Metni göster"}</button><button data-a="tr" data-i="${i}">🌐 ${m.tr?"Çeviriyi gizle":"Çevir"}</button></div>`:""}`;
       return sep+`<div class="wa-m ai${first?" first":""}" data-i="${i}"><span class="tx">${esc(m.t)}</span>${m.tr?`<span class="wa-tr">${esc(m.tr)}</span>`:""}<span class="wa-t">${hhmm(m.ts)}</span></div>${openA===i?`<div class="wa-act"><button data-a="tr" data-i="${i}">🌐 ${m.tr?"Çeviriyi gizle":"Çevir"}</button><button data-a="say" data-i="${i}">🔊 Dinle</button></div>`:""}`}).join("")+(busy?`<div class="wa-m ai first typing"><i></i><i></i><i></i></div>`:"");
     box.scrollTop=box.scrollHeight;
     box.querySelectorAll(".wa-m.ai[data-i]").forEach(b=>b.onclick=()=>{const i=+b.dataset.i;openA=openA===i?null:i;const st=box.scrollTop;draw();box.scrollTop=st});
+    box.querySelectorAll("[data-vp]").forEach(b=>b.onclick=e=>{e.stopPropagation();const i=+b.dataset.vp,m=msgS(c.id).h[i];if(!m)return;
+      vPlay(c,m,(p,on,lab)=>{const bb=$s(`[data-vp="${i}"]`),w=$s(`[data-vw="${i}"]`),d=$s(`[data-vd="${i}"]`);if(bb)bb.textContent=on?(lab==="…"?"⏳":"❚❚"):"▶";if(w)w.style.setProperty("--p",(p*100).toFixed(1)+"%");if(d)d.textContent=on&&lab&&lab!=="…"?lab:fmtD(vDur(m.t))})});
     box.querySelectorAll("[data-retry]").forEach(b=>b.onclick=e=>{e.stopPropagation();reply(+b.dataset.retry)});
     box.querySelectorAll(".wa-cf").forEach(b=>b.onclick=e=>{e.stopPropagation();const i=+b.dataset.c;openC=openC===i?null:i;const st=box.scrollTop;draw();box.scrollTop=st});
-    box.querySelectorAll("button[data-a]").forEach(b=>b.onclick=async e=>{e.stopPropagation();const S=msgS(c.id),m=S.h[+b.dataset.i];if(!m)return;if(b.dataset.a==="say"){speak(m.t,.95);return}const st=box.scrollTop;if(m.tr){delete m.tr;msgSave(c.id,S);draw();box.scrollTop=st;return}
+    box.querySelectorAll("button[data-a]").forEach(b=>b.onclick=async e=>{e.stopPropagation();const S=msgS(c.id),m=S.h[+b.dataset.i];if(!m)return;if(b.dataset.a==="say"){speak(m.t,.95);return}const st=box.scrollTop;if(b.dataset.a==="sh"){m.sh=!m.sh;msgSave(c.id,S);draw();box.scrollTop=st;return}if(m.tr){delete m.tr;msgSave(c.id,S);draw();box.scrollTop=st;return}
       b.textContent="…";try{m.tr=(await gem(`Übersetze ins ${EXL()}. Antworte nur mit der Übersetzung:\n\n${m.t}`,{temp:.2})).trim();msgSave(c.id,S);draw();box.scrollTop=st}catch(e){toast(gemErr(e))}})};
   const inp=$("#mIn"),grow=()=>{inp.style.height="auto";inp.style.height=Math.min(120,inp.scrollHeight)+"px"};inp.addEventListener("input",grow);
   const send=async()=>{const v=inp.value.trim();if(!v||busy)return;s=msgS(c.id);const me={r:"me",t:v,ts:nowTs()};s.h.push(me);s.lastMe=me.ts;s.last=me.ts;s.pro=0;msgSave(c.id,s);inp.value="";grow();openA=null;draw();
@@ -799,8 +855,8 @@ VIEWS.msg=el=>{if(!hasAI()){location.hash="settings";return}const c=MSGC.find(x=
   const reply=async ts=>{if(MSG_CUR!==c.id)return;busy=true;{const S=msgS(c.id),m=S.h.find(x=>x.r==="me"&&x.ts===ts);if(m&&m.fail){delete m.fail;msgSave(c.id,S)}}$("#mSt").textContent="yazıyor…";draw();
     let tries=0;try{const R=await msgAsk(c,"reply",p=>{if(tries++&&MSG_CUR===c.id)$s("#mSt").textContent="yazıyor… ("+p.n.split(" (")[0]+" deneniyor)"});const mm=R.s.h.find(x=>x.r==="me"&&x.ts===ts);if(mm){mm.c=R.corr;mm.ok=R.ok;delete mm.fail}
       logAns("aichat","msg|"+c.id,{tr:"Mesaj: "+c.name,en:"Chat: "+c.name},R.ok,mm?mm.t:"","",{tr:R.corr,en:R.corr});
-      const base=R.s.h.length,t0=nowTs();R.ms.forEach((x,i)=>R.s.h.push({r:"ai",t:x,ts:t0+i}));R.s.last=t0;msgSave(c.id,R.s);
-      for(let i=0;i<R.ms.length;i++){hideFrom=base+i;busy=true;if(MSG_CUR!==c.id)break;$("#mSt").textContent="yazıyor…";draw();await sleep(Math.min(3200,500+R.ms[i].length*38))}}
+      const base=R.s.h.length,t0=nowTs();msgPush(c,R,t0);R.s.last=t0;msgSave(c.id,R.s);
+      for(let i=0;i<R.ms.length;i++){hideFrom=base+i;busy=true;if(MSG_CUR!==c.id)break;$("#mSt").textContent=i===R.vi?"ses kaydediyor… 🎤":"yazıyor…";draw();await sleep(i===R.vi?Math.min(5000,1200+vDur(R.ms[i])*300):Math.min(3200,500+R.ms[i].length*38))}}
     catch(e){const S=msgS(c.id),m=S.h.find(x=>x.r==="me"&&x.ts===ts);if(m){m.fail=gemErrD(e);msgSave(c.id,S)}}
     hideFrom=Infinity;busy=false;if(MSG_CUR===c.id){draw();stIdle()}};
   $("#mGo").onclick=send;inp.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!/Mobi|iPhone|Android/.test(navigator.userAgent)){e.preventDefault();send()}});
