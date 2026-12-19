@@ -270,3 +270,4 @@ img.mini{width:22px;height:22px;border-radius:50%;object-fit:cover;vertical-alig
 .vw::after{content:"";position:absolute;left:0;top:0;bottom:0;width:var(--p);background:linear-gradient(90deg,rgba(37,211,102,.35),rgba(37,211,102,.35));border-radius:3px;pointer-events:none}
 .vd{position:absolute;left:56px;bottom:3px;font-size:11px;color:var(--wa-mut)}
 .vtx{display:block;margin-top:6px;font-size:14px;opacity:.85}
+.vox{padding:6px 0;border-bottom:1px solid rgba(127,127,127,.15)}

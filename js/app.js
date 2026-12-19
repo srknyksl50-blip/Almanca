@@ -1,7 +1,7 @@
 (function(){
 const {rnd,shuf,cap}=window.U;
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
-const APP_VER="2026.12.19-31";
+const APP_VER="2026.12.19-32";
 const $s=s=>document.querySelector(s)||document.createElement("div");
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
@@ -787,31 +787,42 @@ async function msgAsk(c,mode,onTry){const S0=msgS(c.id),corr=ld("msgCorr",true),
 const msgPush=(c,R,t0)=>R.ms.forEach((x,i)=>{const m={r:"ai",t:x,ts:t0+i};if(i===R.vi){m.v=1;m.md=R.s.mood;setTimeout(()=>vPrep(c,m),50)}R.s.h.push(m)});
 /* --- sesli mesajlar: Gemini TTS → OpenAI TTS → telefonun sesi --- */
 const VSTY={"glücklich":"cheerful and relaxed","verliebt":"warm, affectionate and a little shy","neckisch":"playful and teasing, smiling","müde":"sleepy and soft","gestresst":"stressed and hurried","vermisst":"longing and tender","beleidigt":"a bit cold and offended","eifersüchtig":"jealous and suspicious","traurig":"sad and quiet","aufgeregt":"excited and fast"};
-const vKey=(c,m)=>c.id+"_"+m.ts;
+const VOX={lena:[{id:"Achernar",n:"Naif ve yumuşak"},{id:"Despina",n:"Tatlı ve akıcı"},{id:"Sulafat",n:"Sıcak"},{id:"Vindemiatrix",n:"Nazik, sakin"},{id:"Leda",n:"Genç, enerjik"},{id:"Aoede",n:"Rahat, doğal"}],max:[{id:"Puck",n:"Neşeli"},{id:"Achird",n:"Samimi"},{id:"Umbriel",n:"Rahat"}]};
+const vVoice=c=>gl("vox_"+c.id,VOX[c.id][0].id);
+const vKey=(c,m)=>c.id+"_"+(m.vx||vVoice(c))+"_"+m.ts;
 const vDB=()=>new Promise((ok,no)=>{try{const q=indexedDB.open("dk_voice",1);q.onupgradeneeded=()=>q.result.createObjectStore("v");q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)}catch(e){no(e)}});
 const vGet=async k=>{try{const db=await vDB();return await new Promise(ok=>{const q=db.transaction("v").objectStore("v").get(k);q.onsuccess=()=>ok(q.result||null);q.onerror=()=>ok(null)})}catch(e){return null}};
 const vPut=async(k,b)=>{try{const db=await vDB();db.transaction("v","readwrite").objectStore("v").put(b,k)}catch(e){}};
 function pcmWav(b64,rate){const bin=atob(b64),n=bin.length,buf=new ArrayBuffer(44+n),v=new DataView(buf),w=(o,t)=>{for(let i=0;i<t.length;i++)v.setUint8(o+i,t.charCodeAt(i))};
   w(0,"RIFF");v.setUint32(4,36+n,true);w(8,"WAVE");w(12,"fmt ");v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,"data");v.setUint32(40,n,true);
   const u=new Uint8Array(buf,44);for(let i=0;i<n;i++)u[i]=bin.charCodeAt(i);return new Blob([buf],{type:"audio/wav"})}
-async function ttsMake(c,m){const st=VSTY[m.md]||"relaxed and natural",who=c.id==="lena"?"a 23-year-old woman":"a 28-year-old man",k=gl("gemkey",""),ok=gl("key_openai","");
-  if(k&&Date.now()-gl("ttsfail",0)>36e5){for(const mod of [...new Set([gl("ttsmodel",""),"gemini-2.5-flash-preview-tts","gemini-2.5-flash-tts","gemini-2.5-pro-preview-tts"].filter(Boolean))]){try{
-      const r=await tfetch(`https://generativelanguage.googleapis.com/v1beta/models/${mod}:generateContent`,{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":k},body:JSON.stringify({contents:[{parts:[{text:`Say in natural spoken German, like ${who} sending a casual WhatsApp voice message to their partner, ${st}: ${m.t}`}]}],generationConfig:{responseModalities:["AUDIO"],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:c.id==="lena"?"Leda":"Puck"}}}}})},35000);
-      if(r.status===404)continue;if(!r.ok){if(r.status===429)gs("ttsfail",Date.now());break}const d=await r.json();const id=((((d.candidates||[])[0]||{}).content||{}).parts||[]).map(p=>p.inlineData).find(Boolean);if(!id||!id.data)break;
-      gs("ttsmodel",mod);return pcmWav(id.data,+(((id.mimeType||"").match(/rate=(\d+)/)||[])[1])||24000)}catch(e){break}}}
-  if(ok){try{const r=await tfetch("https://api.openai.com/v1/audio/speech",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+ok},body:JSON.stringify({model:"gpt-4o-mini-tts",voice:c.id==="lena"?"shimmer":"ash",input:m.t,instructions:`Speak natural German like ${who} sending a casual voice message to their partner, ${st}.`,response_format:"mp3"})},35000);if(r.ok)return await r.blob()}catch(e){}}
-  return null}
+async function ttsModels(k){const c=gl("ttslist",null);if(c&&Date.now()-c.t<3*864e5&&c.m.length)return c.m;let m=[];
+  try{const r=await tfetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200",{headers:{"x-goog-api-key":k}});if(r.ok){const d=await r.json();m=(d.models||[]).map(x=>String(x.name||"").replace(/^models\//,"")).filter(n=>/tts/.test(n)).sort((a,b)=>(/flash/.test(b)-/flash/.test(a))||b.localeCompare(a))}}catch(e){}
+  m=[...new Set(m.concat(["gemini-2.5-flash-preview-tts","gemini-2.5-pro-preview-tts"]))];gs("ttslist",{t:Date.now(),m});return m}
+const vDirect=(c,st)=>c.id==="lena"
+ ?`You are Lena, a sweet 23-year-old German girl, recording a private WhatsApp voice message for her boyfriend on her phone. Voice: soft, gentle, delicate and feminine, a little shy and girlish, warm and close to the microphone, slightly breathy; natural young German woman from Cologne. Speak casually with natural rhythm, small pauses, little smiles and soft laughs where they fit – never like a narrator, announcer or audiobook. Emotion right now: ${st}. Say only the following German text:`
+ :`You are Max, a relaxed 28-year-old German guy from Munich, sending a casual WhatsApp voice message to a friend. Natural, friendly, casual, ${st}. Never like a narrator. Say only the following German text:`;
+async function ttsMake(c,m){const st=VSTY[m.md]||"relaxed and affectionate",k=gl("gemkey",""),ok=gl("key_openai","");let err="";
+  if(k){const mods=[...new Set([gl("ttsmodel",""),...(await ttsModels(k))].filter(Boolean))].slice(0,4);
+    for(const mod of mods){try{
+      const r=await tfetch(`https://generativelanguage.googleapis.com/v1beta/models/${mod}:generateContent`,{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":k},body:JSON.stringify({contents:[{parts:[{text:vDirect(c,st)+"\n\n"+m.t}]}],generationConfig:{responseModalities:["AUDIO"],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:m.vx||vVoice(c)}}}}})},40000);
+      if(r.status===404){if(mod===gl("ttsmodel",""))localStorage.removeItem("dk_ttsmodel");continue}
+      if(!r.ok){const d=await r.json().catch(()=>({}));err="Gemini ses: "+(r.status===429?"günlük/dakikalık ücretsiz ses sınırı doldu":r.status+" "+String((d.error&&d.error.message)||"").slice(0,90));if(r.status===429)continue;break}
+      const d=await r.json();const id=((((d.candidates||[])[0]||{}).content||{}).parts||[]).map(p=>p.inlineData).find(Boolean);if(!id||!id.data){err="Gemini ses: boş cevap";continue}
+      gs("ttsmodel",mod);return pcmWav(id.data,+(((id.mimeType||"").match(/rate=(\d+)/)||[])[1])||24000)}catch(e){err="Gemini ses: cevap gelmedi";break}}}
+  if(ok){try{const r=await tfetch("https://api.openai.com/v1/audio/speech",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+ok},body:JSON.stringify({model:"gpt-4o-mini-tts",voice:c.id==="lena"?"shimmer":"ash",input:m.t,instructions:vDirect(c,st).replace(/ Say only the following German text:$/,""),response_format:"mp3"})},40000);if(r.ok)return await r.blob();err=(err?err+" · ":"")+"OpenAI ses: "+r.status}catch(e){err=(err?err+" · ":"")+"OpenAI ses: cevap gelmedi"}}
+  throw{code:"tts",detail:err||(k||ok?"ses üretilemedi":"Gerçekçi ses için Ayarlar'a Gemini (ücretsiz) ya da OpenAI anahtarı gir")}}
 const V_PREP={};
-function vPrep(c,m){const k=vKey(c,m);if(V_PREP[k])return V_PREP[k];return V_PREP[k]=(async()=>{let b=await vGet(k);if(!b&&online()){b=await ttsMake(c,m);if(b)await vPut(k,b)}return b})().finally(()=>setTimeout(()=>delete V_PREP[k],1000))}
+function vPrep(c,m){const k=vKey(c,m);if(V_PREP[k])return V_PREP[k];return V_PREP[k]=(async()=>{let b=await vGet(k);if(!b){if(!online())throw{code:"tts",detail:"internet yok"};b=await ttsMake(c,m);await vPut(k,b)}return b})().finally(()=>setTimeout(()=>delete V_PREP[k],1000))}
 const vDur=t=>Math.max(2,Math.round(normT(t).length*.42+1));
 const fmtD=n=>Math.floor(n/60)+":"+String(Math.round(n)%60).padStart(2,"0");
 const vBars=seed=>{let x=seed%2147483647||7,o="";for(let i=0;i<30;i++){x=x*16807%2147483647;o+=`<i style="height:${25+x%75}%"></i>`}return o};
 let V_NOW=null;
 function vStop(){if(!V_NOW)return;const v=V_NOW;V_NOW=null;try{v.a&&v.a.pause()}catch(e){}try{speechSynthesis.cancel()}catch(e){}clearInterval(v.iv);if(v.url)URL.revokeObjectURL(v.url);v.ui(0,false)}
-async function vPlay(c,m,ui){if(V_NOW&&V_NOW.k===vKey(c,m)){vStop();return}vStop();const k=vKey(c,m),cur={k,ui};V_NOW=cur;ui(0,true,"…");
-  let b=null;try{b=await vPrep(c,m)}catch(e){}if(V_NOW!==cur)return;
-  if(b){const url=URL.createObjectURL(b),a=new Audio(url);cur.a=a;cur.url=url;a.ontimeupdate=()=>{if(V_NOW===cur&&a.duration)ui(a.currentTime/a.duration,true,fmtD(a.currentTime))};a.onended=()=>{if(V_NOW===cur)vStop()};try{await a.play();return}catch(e){URL.revokeObjectURL(url);cur.a=null;cur.url=null}}
-  if(!("speechSynthesis" in window)){vStop();toast(t("voiceNo"));return}
+async function vPlay(c,m,ui,onFail){if(V_NOW&&V_NOW.k===vKey(c,m)){vStop();return}vStop();const k=vKey(c,m),cur={k,ui};V_NOW=cur;ui(0,true,"…");
+  let b=null,er=null;try{b=await vPrep(c,m)}catch(e){er=e}if(V_NOW!==cur)return;
+  if(b){const url=URL.createObjectURL(b),a=new Audio(url);cur.a=a;cur.url=url;a.ontimeupdate=()=>{if(V_NOW===cur&&a.duration)ui(a.currentTime/a.duration,true,fmtD(a.currentTime))};a.onended=()=>{if(V_NOW===cur)vStop()};try{await a.play();return}catch(e){er={detail:"ses çalınamadı"}}}
+  if(!gl("vrobot",false)||!("speechSynthesis" in window)){vStop();if(onFail)onFail(er);return}
   const u=new SpeechSynthesisUtterance(m.t);u.lang="de-DE";const de=voices.filter(v=>/^de/i.test(v.lang)),fem=/anna|petra|helena|marlene|vicki|katja|hedda|female|frau|google deutsch/i,mal=/markus|yannick|hans|stefan|conrad|male|mann/i;
   u.voice=de.find(v=>(c.id==="lena"?fem:mal).test(v.name))||de[0]||null;u.pitch=c.id==="lena"?1.15:.9;u.rate=1;const D=vDur(m.t),t0=Date.now();
   cur.iv=setInterval(()=>{if(V_NOW===cur){const p=Math.min(1,(Date.now()-t0)/1e3/D);ui(p,true,fmtD(p*D))}},200);u.onend=()=>{if(V_NOW===cur)vStop()};speechSynthesis.cancel();speechSynthesis.speak(u)}
@@ -832,7 +843,7 @@ VIEWS.msg=el=>{if(!hasAI()){location.hash="settings";return}const c=MSGC.find(x=
     <p class="small mut wa-note">🔒 Mesajların sadece bu telefonda saklanır. Lena ve Max uzun süre yazmazsan sana kendiliğinden yazar.</p>`;return}
   MSG_CUR=c.id;document.body.classList.add("chatmode");let s=msgS(c.id);s.unread=0;msgSave(c.id,s);fab();let busy=false,hideFrom=Infinity,openC=null,openA=null;
   el.innerHTML=`<div class="wa"><header class="wa-h"><a href="#msg" class="wa-back" aria-label="geri">‹</a><button class="wa-avb" id="mAv" aria-label="profil">${avH(c,"sm")}</button><div class="wa-who"><b>${c.name} <span id="mMood"></span></b><small id="mSt"></small></div><button class="wa-ic" id="mMenu" aria-label="menü">⋮</button>
-     <div class="wa-menu" id="mMenuB" hidden><label><input type="checkbox" id="mCo" ${ld("msgCorr",true)?"checked":""}> Hatalarımı düzelt</label><button id="mMem">🧠 Hakkımda ne hatırlıyor?</button><button id="mOth">💬 Diğer sohbetler</button><button id="mRs" class="dng">🗑 Sohbeti sil</button></div></header>
+     <div class="wa-menu" id="mMenuB" hidden><label><input type="checkbox" id="mCo" ${ld("msgCorr",true)?"checked":""}> Hatalarımı düzelt</label><button id="mVox">🎙 ${c.name}'nın sesi</button><button id="mMem">🧠 Hakkımda ne hatırlıyor?</button><button id="mOth">💬 Diğer sohbetler</button><button id="mRs" class="dng">🗑 Sohbeti sil</button></div></header>
     <div class="wa-body" id="mChat"></div><div id="mMemB"></div>
     <footer class="wa-f"><div class="wa-in"><textarea id="mIn" rows="1" placeholder="Mesaj" enterkeyhint="send"></textarea></div><button class="wa-send" id="mGo" aria-label="gönder"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M3.4 20.4l17.5-7.5c.8-.4.8-1.5 0-1.9L3.4 3.6c-.7-.3-1.4.2-1.4.9L2 9.1c0 .5.4.9.9 1l12.1 1.9-12.1 1.9c-.5.1-.9.5-.9 1l0 4.6c0 .7.7 1.2 1.4.9z"/></svg></button></footer></div>`;
   const stIdle=()=>{const S=msgS(c.id);$("#mSt").textContent=online()?lastSeen(S):"bağlantı yok";$("#mMood").textContent=(MOODS[S.mood]||"").split(" ")[0]};
@@ -844,7 +855,7 @@ VIEWS.msg=el=>{if(!hasAI()){location.hash="settings";return}const c=MSGC.find(x=
     box.scrollTop=box.scrollHeight;
     box.querySelectorAll(".wa-m.ai[data-i]").forEach(b=>b.onclick=()=>{const i=+b.dataset.i;openA=openA===i?null:i;const st=box.scrollTop;draw();box.scrollTop=st});
     box.querySelectorAll("[data-vp]").forEach(b=>b.onclick=e=>{e.stopPropagation();const i=+b.dataset.vp,m=msgS(c.id).h[i];if(!m)return;
-      vPlay(c,m,(p,on,lab)=>{const bb=$s(`[data-vp="${i}"]`),w=$s(`[data-vw="${i}"]`),d=$s(`[data-vd="${i}"]`);if(bb)bb.textContent=on?(lab==="…"?"⏳":"❚❚"):"▶";if(w)w.style.setProperty("--p",(p*100).toFixed(1)+"%");if(d)d.textContent=on&&lab&&lab!=="…"?lab:fmtD(vDur(m.t))})});
+      vPlay(c,m,(p,on,lab)=>{const bb=$s(`[data-vp="${i}"]`),w=$s(`[data-vw="${i}"]`),d=$s(`[data-vd="${i}"]`);if(bb)bb.textContent=on?(lab==="…"?"⏳":"❚❚"):"▶";if(w)w.style.setProperty("--p",(p*100).toFixed(1)+"%");if(d)d.textContent=on&&lab&&lab!=="…"?lab:fmtD(vDur(m.t))},er=>{const S=msgS(c.id);if(S.h[i]){S.h[i].sh=true;msgSave(c.id,S)}draw();toast("🎤 Ses oluşturulamadı"+(er&&er.detail?": "+er.detail:"")+" – metni gösterdim.")})});
     box.querySelectorAll("[data-retry]").forEach(b=>b.onclick=e=>{e.stopPropagation();reply(+b.dataset.retry)});
     box.querySelectorAll(".wa-cf").forEach(b=>b.onclick=e=>{e.stopPropagation();const i=+b.dataset.c;openC=openC===i?null:i;const st=box.scrollTop;draw();box.scrollTop=st});
     box.querySelectorAll("button[data-a]").forEach(b=>b.onclick=async e=>{e.stopPropagation();const S=msgS(c.id),m=S.h[+b.dataset.i];if(!m)return;if(b.dataset.a==="say"){speak(m.t,.95);return}const st=box.scrollTop;if(b.dataset.a==="sh"){m.sh=!m.sh;msgSave(c.id,S);draw();box.scrollTop=st;return}if(m.tr){delete m.tr;msgSave(c.id,S);draw();box.scrollTop=st;return}
@@ -862,6 +873,13 @@ VIEWS.msg=el=>{if(!hasAI()){location.hash="settings";return}const c=MSGC.find(x=
   $("#mGo").onclick=send;inp.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!/Mobi|iPhone|Android/.test(navigator.userAgent)){e.preventDefault();send()}});
   const menu=$("#mMenuB");$("#mMenu").onclick=e=>{e.stopPropagation();menu.hidden=!menu.hidden};el.addEventListener("click",e=>{if(!menu.hidden&&!menu.contains(e.target)&&e.target.id!=="mMenu")menu.hidden=true});
   $("#mCo").onchange=e=>sv("msgCorr",e.target.checked);$("#mOth").onclick=()=>location.hash="msg";
+  $("#mVox").onclick=()=>{menu.hidden=true;const sample={id:"x",t:c.id==="lena"?"Hey du… ich hab gerade an dich gedacht, haha. Ruf mich nachher an, ja? Ich vermiss dich.":"Na, alles klar bei dir? Lass uns am Wochenende mal grillen!",md:c.id==="lena"?"verliebt":"glücklich"};
+    const dr=()=>{$("#mMemB").innerHTML=`<div class="wa-sheet"><div class="row between"><b>🎙 ${c.name}'nın sesi</b><button class="b sm" id="mMx">✕</button></div><p class="small mut">Bir ses seç, ▶ ile dinle. Sesler Gemini (ücretsiz) ile üretilir, yapay telefon sesi değildir.</p>${VOX[c.id].map(v=>`<div class="row between vox"><label><input type="radio" name="vx" value="${v.id}" ${vVoice(c)===v.id?"checked":""}> <b>${v.id}</b> <span class="small mut">${v.n}</span></label><button class="b sm" data-vt="${v.id}">▶ Dinle</button></div>`).join("")}<p class="small" id="vxSt"></p><label class="small"><input type="checkbox" id="vRb" ${gl("vrobot",false)?"checked":""}> Gerçekçi ses üretilemezse telefonun (robotik) sesini kullan</label></div>`;
+      $("#mMx").onclick=()=>$("#mMemB").innerHTML="";$("#vRb").onchange=e=>gs("vrobot",e.target.checked);
+      $("#mMemB").querySelectorAll('input[name="vx"]').forEach(r=>r.onchange=()=>{gs("vox_"+c.id,r.value);$("#vxSt").textContent="✓ Seçildi: "+r.value});
+      $("#mMemB").querySelectorAll("[data-vt]").forEach(bt=>bt.onclick=()=>{const m=Object.assign({},sample,{ts:"demo",vx:bt.dataset.vt});
+        vPlay(c,m,(p,on,lab)=>{bt.textContent=on?(lab==="…"?"⏳":"❚❚ Durdur"):"▶ Dinle"},er=>{$s("#vxSt").textContent="⚠ "+((er&&er.detail)||"ses üretilemedi")});
+})};dr()};
   $("#mMem").onclick=()=>{menu.hidden=true;const S=msgS(c.id);$("#mMemB").innerHTML=`<div class="wa-sheet"><div class="row between"><b>🧠 ${c.name} şunları hatırlıyor</b><button class="b sm" id="mMx">✕</button></div>${S.mem.length?`<ul class="small">${S.mem.map(x=>`<li>${esc(x)}</li>`).join("")}</ul><button class="b sm" id="mFg">Hepsini unut</button>`:`<p class="small mut">Henüz bir şey yok. Kendinden bahset, hatırlayacak.</p>`}</div>`;$("#mMx").onclick=()=>$("#mMemB").innerHTML="";const f=$("#mFg");if(f)f.onclick=()=>{const S2=msgS(c.id);S2.mem=[];msgSave(c.id,S2);$("#mMemB").innerHTML=""}};
   let armed=0;$("#mRs").onclick=()=>{if(!armed){armed=1;$("#mRs").textContent="🗑 Emin misin? Tekrar bas";return}const all=ld("msgs",{});delete all[c.id];sv("msgs",all);route()};
   $("#mAv").onclick=()=>{const S=msgS(c.id),o=document.createElement("div");o.className="wa-prof";o.innerHTML=`<div class="wa-pc"><img src="${c.pic}" alt="${c.name}"><div class="wa-pi"><b>${c.name}</b><span>${c.bio}</span><span class="small">${MOODS[S.mood]||""} · ${S.h.length} mesaj</span></div></div>`;o.onclick=()=>o.remove();document.body.appendChild(o)};
